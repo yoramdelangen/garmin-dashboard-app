@@ -4,7 +4,7 @@ use serde_json::Value;
 use crate::{predict::Projection, readiness::Readiness};
 
 /// Applies the saved theme before first paint (cookie `theme`, or `?theme=name` once).
-const THEME_BOOT: &str = "(function(){var m=location.search.match(/[?&]theme=(\\w+)/)||document.cookie.match(/(?:^|; )theme=(\\w+)/);document.documentElement.setAttribute('data-theme',m?m[1]:'classic')})()";
+const THEME_BOOT: &str = "(function(){var m=location.search.match(/[?&]theme=(\\w+)/)||document.cookie.match(/(?:^|; )theme=(\\w+)/);var t=m?m[1]:'classic';if(['classic','aurora','paper','orbit','pearl','cockpit'].indexOf(t)<0)t='classic';document.documentElement.setAttribute('data-theme',t);var L=function(r,h){var e=document.querySelector('link[rel='+r+']');if(e)e.setAttribute('href',h)};L('manifest','/static/manifests/'+t+'.json');L('icon','/static/icons/'+t+'-192.png');L('apple-touch-icon','/static/icons/'+t+'-192.png')})()";
 
 const ICONS: [(&str, &str); 5] = [
     ("today", "<path d=\"M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z\"/>"),
@@ -26,7 +26,7 @@ pub(crate) fn layout(title: &str, active: &str, body: Markup) -> Markup {
                 meta name="color-scheme" content="light dark";
                 meta name="theme-color" content="#F4F5F2" media="(prefers-color-scheme: light)";
                 meta name="theme-color" content="#0E1412" media="(prefers-color-scheme: dark)";
-                link rel="manifest" href="/static/manifest.json";
+                link rel="manifest" href="/static/manifest.json" crossorigin="use-credentials";
                 link rel="icon" href="/static/icon-192.png";
                 link rel="apple-touch-icon" href="/static/icon-192.png";
                 meta name="apple-mobile-web-app-capable" content="yes";

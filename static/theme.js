@@ -5,6 +5,10 @@
   function apply(t) {
     if (NAMES.indexOf(t) < 0) t = "classic";
     document.documentElement.setAttribute("data-theme", t);
+    [["manifest", "/static/manifests/" + t + ".json"], ["icon", "/static/icons/" + t + "-192.png"], ["apple-touch-icon", "/static/icons/" + t + "-192.png"]].forEach(function (p) {
+      var e = document.querySelector("link[rel=" + p[0] + "]");
+      if (e) e.setAttribute("href", p[1]);
+    });
     document.cookie = "theme=" + t + ";path=/;max-age=31536000;samesite=lax";
     document.querySelectorAll("[data-theme-set]").forEach(function (b) {
       b.setAttribute("aria-pressed", b.getAttribute("data-theme-set") === t ? "true" : "false");
