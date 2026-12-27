@@ -1,7 +1,7 @@
-//! Running pages: period overview (/running?days=N) and one run with its laps (/running/{id}).
+//! Running pages: the period overview (/running?days=N). One run is shown on the activity page (/activity/{id}), which reuses the parts below.
 use super::{views::layout, Res};
 use crate::{running as ra, state::Shared};
-use axum::extract::{Path, Query, State};
+use axum::{extract::{Path, Query, State}, response::Redirect};
 use chrono::{Duration, Local};
 use maud::{html, Markup};
 use serde::Deserialize;
@@ -23,12 +23,9 @@ pub async fn overview(State(st): State<Shared>, Query(q): Query<Q>) -> Res<Marku
     Ok(page(days, &runs, today))
 }
 
-pub async fn detail(State(st): State<Shared>, Path(id): Path<i64>) -> Res<Markup> {
-    let Some(run) = st.db.run_by_id(id).await? else {
-        return Ok(layout("Run", "running", html! { header.top { h1 { "Run not found" } } a href="/running" { "← Running" } }));
-    };
-    let splits = st.db.splits(id).await?;
-    Ok(run_page(&run, &splits))
+/// Old address of a run: one page per activity now.
+pub async fn detail(Path(id): Path<i64>) -> Redirect {
+    Redirect::to(&format!("/activity/{id}"))
 }
 
 fn f(v: &Value, k: &str) -> Option<f64> {
@@ -52,7 +49,7 @@ fn tile(label: &str, value: String, unit: &str, delta: Option<(f64, bool)>) -> M
     }
 }
 
-fn zone_bar(z: &[f64; 5]) -> Markup {
+pub(crate) fn zone_bar(z: &[f64; 5]) -> Markup {
     let tot: f64 = z.iter().sum();
     html! {
         @if tot <= 0.0 { p.muted { "No heart-rate zone data." } } @else {
@@ -132,13 +129,13 @@ fn page(days: i64, runs: &[Value], today: chrono::NaiveDate) -> Markup {
 
         @if !bests.is_empty() {
             h2 { "Bests in this period" }
-            ul.list { @for b in &bests { li { a href=(format!("/running/{}", b.id)) { b { (b.label) } div { (b.value) span.muted { " · " (b.date) } } } } } }
+            ul.list { @for b in &bests { li { a href=(format!("/activity/{}", b.id)) { b { (b.label) } div { (b.value) span.muted { " · " (b.date) } } } } } }
         }
 
         h2 { "Runs" }
         ul.list {
             @for r in in_window.iter().rev() {
-                li { a href=(format!("/running/{}", r["garmin_id"])) {
+                li { a href=(format!("/activity/{}", r["garmin_id"])) {
                     b { (r["name"].as_str().unwrap_or("Run")) } span.muted { " " (r["start"].as_str().unwrap_or("").get(..10).unwrap_or("")) }
                     div { (n(f(r, "distance_m").map(|m| m / 1000.0), 1)) " km · "
                           (ra::fmt_pace(f(r, "distance_m").zip(f(r, "duration_s")).and_then(|(d, s)| ra::pace(d, s)))) "/km · "
@@ -149,15 +146,11 @@ fn page(days: i64, runs: &[Value], today: chrono::NaiveDate) -> Markup {
     })
 }
 
-fn run_page(r: &Value, splits: &[Value]) -> Markup {
+/// Key numbers of a run.
+pub(crate) fn run_stats(r: &Value) -> Markup {
     let dist = f(r, "distance_m").unwrap_or(0.0);
     let dur = f(r, "duration_s").unwrap_or(0.0);
-    let zones = [1, 2, 3, 4, 5].map(|i| f(r, &format!("z{i}")).unwrap_or(0.0));
-    let iv = ra::intervals(splits);
-    let max_speed = splits.iter().filter_map(|s| Some(f(s, "distance_m")? / f(s, "duration_s")?)).fold(0.0, f64::max);
-    layout("Run", "running", html! {
-        header.top { h1 { (r["name"].as_str().unwrap_or("Run")) } a href="/running" { "← Running" } }
-        p.muted { (r["start"].as_str().unwrap_or("")) }
+    html! {
         div.grid {
             (tile("Distance", format!("{:.2}", dist / 1000.0), "km", None))
             (tile("Time", ra::fmt_dur(dur), "", None))
@@ -169,9 +162,30 @@ fn run_page(r: &Value, splits: &[Value]) -> Markup {
             (tile("Elevation", n(f(r, "elev_gain"), 0), "m", None))
             (tile("Training effect", format!("{} / {}", n(f(r, "te_aerobic"), 1), n(f(r, "te_anaerobic"), 1)), "aer / ana", None))
         }
-        h2 { "Heart-rate zones" }
-        div.card { (zone_bar(&zones)) }
+    }
+}
 
+/// Key numbers of any other activity (ride, strength, walk ...).
+pub(crate) fn generic_stats(a: &Value) -> Markup {
+    let dist = f(a, "distance_m").filter(|d| *d > 0.0);
+    html! {
+        div.grid {
+            @if let Some(d) = dist { (tile("Distance", format!("{:.2}", d / 1000.0), "km", None)) }
+            (tile("Time", ra::fmt_dur(f(a, "duration_s").unwrap_or(0.0)), "", None))
+            (tile("Avg HR", n(f(a, "avg_hr"), 0), "bpm", None))
+            (tile("Calories", n(f(a, "calories"), 0), "kcal", None))
+        }
+    }
+}
+
+pub(crate) fn run_zones(r: &Value) -> Markup {
+    let zones = [1, 2, 3, 4, 5].map(|i| f(r, &format!("z{i}")).unwrap_or(0.0));
+    html! { h2 { "Heart-rate zones" } div.card { (zone_bar(&zones)) } }
+}
+
+pub(crate) fn run_intervals(splits: &[Value]) -> Markup {
+    let iv = ra::intervals(splits);
+    html! {
         @if let Some(i) = &iv {
             h2 { "Interval session" }
             div.card {
@@ -185,7 +199,12 @@ fn run_page(r: &Value, splits: &[Value]) -> Markup {
                 }
             }
         }
+    }
+}
 
+pub(crate) fn run_laps(splits: &[Value]) -> Markup {
+    let max_speed = splits.iter().filter_map(|s| Some(f(s, "distance_m")? / f(s, "duration_s")?)).fold(0.0, f64::max);
+    html! {
         h2 { "Laps & splits" }
         @if splits.is_empty() { p.muted { "No lap data stored for this run yet (it is fetched on the next sync)." } } @else {
             div.card { table.laps {
@@ -205,5 +224,5 @@ fn run_page(r: &Value, splits: &[Value]) -> Markup {
                 } }
             } }
         }
-    })
+    }
 }

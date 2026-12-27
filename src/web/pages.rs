@@ -193,10 +193,24 @@ pub async fn activity(State(st): State<Shared>, Query(q): Query<ActQ>) -> Res<Ma
     }))
 }
 
-pub async fn activity_detail(State(st): State<Shared>, Path(id): Path<i64>) -> Res<Markup> {
-    let Some(a) = st.db.activity_by_id(id).await? else {
+#[derive(Deserialize)]
+pub struct TabQ {
+    tab: Option<String>,
+}
+
+/// One page for every activity: the same header and tabs, the parts inside depend on the type.
+/// Tabs are plain links (`?tab=laps`, `?tab=feel`), so each one can be linked to.
+pub async fn activity_detail(State(st): State<Shared>, Path(id): Path<i64>, Query(tq): Query<TabQ>) -> Res<Markup> {
+    let Some(a) = st.db.run_by_id(id).await? else {
         return Ok(layout("Activity", "activity", html! { (header("Not found", "", Some("/activity"))) }));
     };
+    let is_run = s(&a, "type").contains("run");
+    let tab = match tq.tab.as_deref() {
+        Some("laps") if is_run => "laps",
+        Some("feel") => "feel",
+        _ => "overview",
+    };
+    let tabs: Vec<(&str, &str)> = if is_run { vec![("overview", "Overview"), ("laps", "Laps"), ("feel", "Feel")] } else { vec![("overview", "Overview"), ("feel", "Feel")] };
     let score = st.db.score_of(id).await?;
     let sc = score.as_ref().and_then(|x| x["score"].as_i64());
     let usual = st.db.avg_score_for_type(s(&a, "type")).await?;
@@ -204,33 +218,42 @@ pub async fn activity_detail(State(st): State<Shared>, Path(id): Path<i64>) -> R
         Some(x) => s(&x, "text").to_string(),
         None => ins::activity_rules(&a, sc, usual),
     };
-    let injuries: Vec<Value> = st.db.events(true).await?.into_iter().filter(|e| e["kind"] == "injury").collect();
-    let dist = num(&a, "distance_m").filter(|d| *d > 0.0);
-    let pace = dist.and_then(|d| crate::running::pace(d, num(&a, "duration_s").unwrap_or(0.0)));
-    Ok(layout("Reflection", "activity", html! {
-        (header(s(&a, "name"), &format!("{} · reflection", s(&a, "start").get(..10).unwrap_or("")), Some("/activity")))
-        div.grid {
-            div.tile { div.label { "Distance" } div.value { (dist.map(|d| format!("{:.1}", d / 1000.0)).unwrap_or("–".into())) span.unit { " km" } } }
-            div.tile { div.label { "Pace" } div.value { (if pace.is_some() { crate::running::fmt_pace(pace) } else { "–".into() }) span.unit { " /km" } } }
-            div.tile { div.label { "Avg HR" } div.value { (num(&a, "avg_hr").map(|h| format!("{h:.0}")).unwrap_or("–".into())) } }
-        }
-        @if s(&a, "type").contains("run") { p { a href=(format!("/running/{id}")) { "Laps and zones" } } }
-        h2 { "How did it feel?" }
-        form.stack method="post" action=(format!("/activity/{id}/score")) {
-            div.scores role="radiogroup" aria-label="Score from 1 to 10" {
-                @for n in 1..=10 { label { input type="radio" name="score" value=(n) checked[sc == Some(n)] required; span { (n) } } }
+    let injuries: Vec<Value> = if tab == "feel" { st.db.events(true).await?.into_iter().filter(|e| e["kind"] == "injury").collect() } else { vec![] };
+    let splits = if is_run && tab != "feel" { st.db.splits(id).await? } else { vec![] };
+    Ok(layout(s(&a, "name"), "activity", html! {
+        (header(s(&a, "name"), &format!("{} · {}", s(&a, "start").get(..10).unwrap_or(""), s(&a, "type")), Some("/activity")))
+        nav.row aria-label="Sections of this activity" style="margin:6px 0" {
+            @for (key, label) in &tabs {
+                a class=(if *key == tab { "chip on" } else { "chip" }) aria-current=[(*key == tab).then_some("page")]
+                    href=(if *key == "overview" { format!("/activity/{id}") } else { format!("/activity/{id}?tab={key}") }) { (label) }
             }
-            textarea name="note" placeholder="Anything worth remembering? (optional)" maxlength="500" { (score.as_ref().map(|x| s(x, "note")).unwrap_or("")) }
-            button.btn.full { "Save score" }
         }
-        div.card.tint { b.tl { "Reflection" } p style="margin:.3rem 0 0" { (summary) } }
-        @if let Some(u) = usual { p.muted { "Your average score for this kind of workout: " (format!("{u:.1}")) " / 10." } }
-        @if !injuries.is_empty() {
-            h2 { "Any pain?" }
-            form.stack method="post" action=(format!("/activity/{id}/pain")) {
-                select name="event_id" aria-label="Injury" { @for e in &injuries { option value=(e["id"]) { (s(e, "title")) } } }
-                select name="pain" aria-label="Pain level" { option value="0" { "No pain at all" } option value="1" { "Mild" } option value="2" { "Moderate" } option value="3" { "Strong" } }
-                button.btn.ghost.full { "Log it" }
+        @match tab {
+            "laps" => { (super::running::run_laps(&splits)) }
+            "feel" => {
+                h2 { "How did it feel?" }
+                form.stack method="post" action=(format!("/activity/{id}/score")) {
+                    div.scores role="radiogroup" aria-label="Score from 1 to 10" {
+                        @for n in 1..=10 { label { input type="radio" name="score" value=(n) checked[sc == Some(n)] required; span { (n) } } }
+                    }
+                    textarea name="note" placeholder="Anything worth remembering? (optional)" maxlength="500" { (score.as_ref().map(|x| s(x, "note")).unwrap_or("")) }
+                    button.btn.full { "Save score" }
+                }
+                @if let Some(u) = usual { p.muted { "Your average score for this kind of workout: " (format!("{u:.1}")) " / 10." } }
+                @if !injuries.is_empty() {
+                    h2 { "Any pain?" }
+                    form.stack method="post" action=(format!("/activity/{id}/pain")) {
+                        select name="event_id" aria-label="Injury" { @for e in &injuries { option value=(e["id"]) { (s(e, "title")) } } }
+                        select name="pain" aria-label="Pain level" { option value="0" { "No pain at all" } option value="1" { "Mild" } option value="2" { "Moderate" } option value="3" { "Strong" } }
+                        button.btn.ghost.full { "Log it" }
+                    }
+                }
+            }
+            _ => {
+                @if is_run { (super::running::run_stats(&a)) (super::running::run_zones(&a)) (super::running::run_intervals(&splits)) }
+                @else { (super::running::generic_stats(&a)) }
+                div.card.tint style="margin-top:12px" { b.tl { "Reflection" } p style="margin:.3rem 0 0" { (summary) } }
+                @if sc.is_none() { p { a href=(format!("/activity/{id}?tab=feel")) { "Add how it felt" } } }
             }
         }
     }))
@@ -243,7 +266,7 @@ pub struct ScoreForm {
 }
 pub async fn score_post(State(st): State<Shared>, Path(id): Path<i64>, Form(f): Form<ScoreForm>) -> Res<Redirect> {
     if !(1..=10).contains(&f.score) {
-        return Ok(Redirect::to(&format!("/activity/{id}")));
+        return Ok(Redirect::to(&format!("/activity/{id}?tab=feel")));
     }
     st.db.set_score(id, f.score, f.note.as_deref().unwrap_or("")).await?;
     if let Some(a) = st.db.activity_by_id(id).await? {
@@ -262,7 +285,7 @@ const PAIN_FREE_TO_CLOSE: i64 = 5;
 pub async fn pain_post(State(st): State<Shared>, Path(id): Path<i64>, Form(f): Form<PainForm>) -> Res<Redirect> {
     st.db.pain_add(f.event_id, &today().to_string(), Some(id), f.pain, "").await?;
     maybe_close(&st, f.event_id).await?;
-    Ok(Redirect::to(&format!("/activity/{id}")))
+    Ok(Redirect::to(&format!("/activity/{id}?tab=feel")))
 }
 /// After 5 pain-free workouts in a row an injury can be closed: we close it and tell the user.
 pub(super) async fn maybe_close(st: &Shared, event_id: i64) -> anyhow::Result<()> {

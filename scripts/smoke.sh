@@ -52,6 +52,14 @@ ID=$(curl -s $A "$B/activity" | grep -o '/activity/[0-9]*' | head -1 | cut -d/ -
 check "score activity $ID" 200 "$(code $A -L $B/activity/$ID/score -d 'score=7&note=felt+good')"
 grep -q "7 / 10\|scored it 7" "$DIR/out.html" && echo "ok   score + reflection saved" || { echo "FAIL score"; fail=1; }
 check "out-of-range score ignored" 303 "$(code $A -X POST $B/activity/$ID/score -d 'score=11')"
+# one activity page with linkable tabs; old /running/{id} link redirects; week numbers use a leading zero
+check "activity overview tab" 200 "$(code $A $B/activity/$ID)"
+check "activity feel tab" 200 "$(code $A "$B/activity/$ID?tab=feel")"
+check "unknown tab falls back" 200 "$(code $A "$B/activity/$ID?tab=nope")"
+check "/running/{id} redirects to the activity page" 303 "$(code $A $B/running/$ID)"
+curl -s $A "$B/activity/$ID?tab=feel" | grep -q "How did it feel" && echo "ok   feel tab has the score form" || { echo "FAIL feel tab"; fail=1; }
+curl -s $A "$B/activity/$ID" | grep -q 'href="/activity/'"$ID"'?tab=feel"' && echo "ok   tab links are plain links" || { echo "FAIL tab links"; fail=1; }
+curl -s $A "$B/activity" | grep -oE ">W[0-9]{2}<" | head -1 | grep -q "W" && echo "ok   weeks show a two-digit number" || { echo "FAIL week numbers"; fail=1; }
 # goals, zones, gear
 check "add race goal" 200 "$(code $A -L $B/goals/aim -d 'kind=race%3A10&target=45%3A00&name=&deadline=')"
 check "add weight goal" 200 "$(code $A -L $B/goals/aim -d 'kind=weight%3A&target=80&name=&deadline=')"
