@@ -59,7 +59,7 @@ Optional env vars (all listed, commented out, in `.env.example`) win over the wi
 
 ## Releases and the Docker image
 
-Images are built by GitHub Actions (`.github/workflows/docker.yml`, a copy lives in `deploy/docker-workflow.yml`) for `linux/amd64` and `linux/arm64` and published to `ghcr.io/<owner>/<repo>`.
+Images are built by GitHub Actions (`.github/workflows/docker.yml`) for `linux/amd64` and `linux/arm64` and published to `ghcr.io/<owner>/<repo>`.
 
 - Push to `main` -> `:edge`. Pull request -> tests + a build that is not published.
 - Release: set `version` in `Cargo.toml` (e.g. `0.2.0`), commit, then `git tag v0.2.0 && git push origin v0.2.0`. The tag must match `Cargo.toml`. That publishes `:0.2.0`, `:0.2` (and `:0` from 1.0 on), `:latest` and creates a GitHub release.
