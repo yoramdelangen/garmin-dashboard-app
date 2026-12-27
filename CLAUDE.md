@@ -1,0 +1,53 @@
+# Garmin Coach — working notes for Claude
+
+Rust (axum 0.8) + maud + Datastar 1.0 (vendored `static/datastar.js`) + SQLite (rusqlite, bundled, WAL) + provider-agnostic LLM adapter.
+Target: Raspberry Pi (arm64, docker compose, single container). Mobile-first server-rendered HTML; NO JS framework, NO build step.
+
+## Rules
+- One database file (`DB_PATH`), no server. All SQL lives in `src/db/mod.rs` with bound parameters only (never format user/LLM/Garmin text into SQL). Schema in `migrations/001_schema.sql` (idempotent, applied on start).
+- Secrets: entered via the in-app setup wizard (`src/web/setup.rs`), AES-256-GCM encrypted by `src/vault.rs` (secret name bound as AAD) and stored in the `secret` table; master key in its own 0600 file (`$SECRETS_DIR/master_key`), never in the DB. Env/file overrides in `src/config.rs::secret` win. Fail CLOSED if stored secrets can't be decrypted. `Config` must not derive Debug. Never log/echo keys. Setup POSTs stay gated on the dashboard password. Never ask the user to paste secrets into chat. Never include the `secret` table in exports.
+- No `.env` needed: provider/model are chosen in the wizard (settings `ai_provider`, `<provider>_model`, `models_<provider>`); env vars are optional overrides only. Never hardcode model names.
+- Garmin Personal API is READ-ONLY and loosely typed: store raw JSON, extract numbers tolerantly (`src/garmin/extract.rs`). Upserts never erase a stored value with null (COALESCE).
+- Keep dependencies light (Pi compile times).
+- New agent capability = a `ToolDef` + a match arm in `src/coach/mod.rs::run_tool`. Tools must return compact JSON.
+- Coach must never invent metrics; always fetch via tools. Durable user facts go to `memory` via `remember` (searched with SQLite FTS5).
+- UI: handlers return maud `Markup` fragments (each with a stable `id`); `datastar_sse` middleware in `web/mod.rs` turns them into `datastar-patch-elements` SSE events when the request has `Datastar-Request` (redirects become a navigation event); keep touch targets >= 44px; verify at 390px width.
+- Before finishing: `cargo check && cargo test`.
+
+## Redesign (2026-12-24)
+- New tables live in `migrations/002_features.sql`; their SQL is in `src/db/features.rs`. Logic that needs no pages is in `src/insights.rs` (summaries, recommendation rules, goal progress/planner, zones, 4-week memory).
+- Pages are plain forms that POST and redirect (works without JS): `src/web/pages.rs`, `src/web/pages2.rs`. Datastar drives the setup wizard, sync, summary chips and plan generation; navigation uses CSS view transitions. Client JS only runs in a real browser: verified in jsdom, never on a phone.
+- The coach (or any outside client) can never change the schedule: it calls `recommend_change`, which only creates a pending recommendation. Approving changes the plan view in this app only (Garmin API is read-only).
+- AI is optional everywhere: summaries and recommendations have rule-based versions; a model only rewrites the summary text. Summary prompts are kept in a hidden background session.
+- Outside access (`/mcp`) is OFF by default, opt-in in Settings, bearer token (stored encrypted), read tools + `recommend_change` only.
+- Light/dark follow the system (`static/app.css` uses CSS variables + `prefers-color-scheme`).
+- Tests: `cargo test`, then `bash scripts/smoke.sh` (every page + the whole first run + MCP) and `bash scripts/smoke_ai.sh` (AI paths against `scripts/fake_ai.py`).
+- No Rust on the dev box? conda-forge `rust` works; use `CARGO_TARGET_DIR` outside the project folder.
+
+## Added after the redesign
+- Claude Code CLI provider (`ai_provider=claude_cli`, `src/ai/claude_cli.rs`): spawns `claude -p --strict-mcp-config --tools ""` and lets it call this app's `/mcp` with a per-start internal token (full tool set, accepted even when outside access is off). Tested with `scripts/fake_claude.py`, not with the real CLI.
+- MCP Code Mode: `run_script` tool (Rhai sandbox: op/time/size limits, <=30 tool calls, only tools the caller may use). Outside tokens: read tools + `recommend_change` + `run_script`.
+- Web push: own RFC 8291/8292 implementation in `src/push.rs` (p256, hkdf, aes-gcm; no push crate). VAPID key encrypted in `secret`. `AppState::notify` = inbox notice + push (respects the notification toggles). Tested end-to-end against a fake push service that decrypts like a browser (`scripts/test_push.py`). NOT tested against real FCM/APNs/Mozilla.
+- PWA: manifest with icons, `/sw.js` (offline page + push), `static/push.js` (opt-in per device; iPhone needs Add to Home Screen).
+- Exercise page links to a YouTube how-to search (the open database only has photos).
+
+## Not built (and why)
+- Unofficial Garmin login, writing zones/settings back to Garmin, syncing gear from Garmin: since March 2026 Garmin's Cloudflare/TLS-fingerprint protection broke the community login libraries (garth is deprecated), so a login built blind would not work and could lock the account. Zones are shown to copy by hand; gear is entered by hand and wear is computed. Revisit when a working flow exists.
+- Native app: needs Xcode/Android toolchains; the PWA is the app for now.
+- Real-Garmin verification, visual check at 390px, Docker build on the Pi.
+
+## Open items
+- Verify Garmin field names / date param names against real responses and Swagger.
+- Weight, VO2max, body-battery curves, HR zones and per-activity detail endpoints not yet synced.
+- Memory recall is keyword (FTS5) based; consider sqlite-vec embeddings later.
+- TLS/reverse proxy.
+
+## UI / layout (matches the Design canvas)
+- Fonts are self-hosted in `static/fonts` (Inter, Space Grotesk, variable woff2, SIL OFL). No external requests.
+- Phone: bottom tab bar. >=768px: icon rail. >=1100px: 232px sidebar, Today uses two columns (`.dcols`). Same `nav.tabs` markup, CSS only.
+- Cards are flat (no border), radius 16, padding 12; list rows get a 44px icon tile (`pages.rs::row_icon`).
+- `static/busy.js` shows loaders and disables buttons during requests; API key inputs are `type=text.secret` (no autofill).
+- Visual check: `OUT=data/dumpN bash scripts/dump_pages.sh <bin>` then screenshot at 390/820/1280.
+- Dev: `bash scripts/dev.sh [watch]`. Claude Code CLI is auto-detected for the AI step.
+- Themes: `static/themes.css` (classic + aurora, paper, orbit, pearl, cockpit) are CSS-only overrides keyed on `html[data-theme]`; chosen in Settings > Appearance (`static/theme.js`), stored per device in the `theme` cookie, applied before paint by an inline script in `views.rs` (`?theme=name` also works, for screenshots). Fonts (Manrope, Sora, JetBrains Mono, Instrument Serif) are self-hosted. New components must use the CSS variables (`--bg --card --fg --acc ...`), never hard-coded colours.
+- AI providers (`src/ai`): `anthropic`, `openai` (API keys, in the vault) and `claude_cli`, `codex_cli` (command-line tools, no key). The CLIs reach the app's own MCP server with the in-memory internal token and have shell/file/web tools off (Claude: `--tools ""`; Codex: read-only sandbox, `--disable shell_tool` etc., token via env var `COACH_MCP_TOKEN`, prompt via stdin). Setup step 3 is a 4-way picker; CLI sign-in is `src/ai/cli_login.rs`: runs `claude auth login` / `codex login --device-auth` inside a pty (`script`), keeps the process alive in `AppState.login`, shows the URL (and Codex's device code, or a paste box for Claude's code) and polls `/setup/cli/status`. Only fixed commands run; pasted codes are charset-checked. Tool sign-ins live in `$HOME` (`/data/app/home` in Docker, mode 0700): never export or log that folder. Dockerfile downloads the latest tools at build (`--build-arg CLI_REFRESH=$(date +%s)` to refresh).

@@ -1,0 +1,24 @@
+# Single container: the app embeds SQLite (one file). No database server, no database password.
+# Keys (Garmin / AI / dashboard password) are entered in the setup wizard and stored ENCRYPTED in the database.
+# The vault master key lives in ./data/app/secrets, deliberately in a different folder than the database file.
+services:
+  app:
+    # Published image (built by GitHub Actions); `docker compose up -d --build` builds from source instead.
+    # Set GARMIN_COACH_IMAGE (e.g. in a .env next to this file) to ghcr.io/<your-github-user>/garmin-dashboard-app:latest
+    image: ${GARMIN_COACH_IMAGE:-garmin-coach:local}
+    build: .
+    restart: unless-stopped
+    environment:
+      DB_PATH: /data/db/coach.db
+      SECRETS_DIR: /data/app/secrets
+      # Where Claude Code / Codex keep their sign-in (persisted in ./data/app/home, owner-only).
+      HOME: /data/app/home
+    volumes:
+      - ./data/db:/data/db
+      - ./data/app:/data/app
+    ports:
+      - "3000:3000"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]

@@ -1,0 +1,11 @@
+target
+.env
+data
+secrets
+_to_delete
+_tools
+.git
+scripts
+.env.*
+.github
+deploy

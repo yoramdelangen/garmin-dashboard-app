@@ -1,0 +1,623 @@
+//! Redesign pages, part 2: schedules, library, exercises, goals + planner, zones, gear, events/injuries, chat sessions, MCP.
+use super::pages::{aim_card, header, maybe_close, num, parse_date, pill, row, s, today};
+use super::{views::layout, Res};
+use crate::{coach, insights as ins, state::Shared};
+use axum::{
+    extract::{Form, Path, Query, State},
+    http::{header as h, HeaderMap, StatusCode},
+    response::{IntoResponse, Redirect, Response},
+    Json,
+};
+use maud::{html, Markup};
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+const DAYS: [&str; 8] = ["", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+fn clean(t: &str, max: usize) -> String {
+    t.trim().chars().filter(|c| !c.is_control()).take(max).collect()
+}
+fn int(t: &str, d: i64) -> i64 {
+    t.trim().parse().unwrap_or(d)
+}
+fn flt(t: &str, d: f64) -> f64 {
+    t.trim().replace(',', ".").parse().unwrap_or(d)
+}
+fn date_or_today(t: &str) -> String {
+    parse_date(t.trim()).unwrap_or_else(today).to_string()
+}
+/// "1:45:00", "45:00" or plain seconds.
+pub fn parse_time(t: &str) -> Option<f64> {
+    let parts: Vec<f64> = t.trim().split(':').map(|p| p.trim().parse::<f64>()).collect::<Result<_, _>>().ok()?;
+    let secs = match parts.as_slice() { [s] => *s, [m, s] => m * 60.0 + s, [h, m, s] => h * 3600.0 + m * 60.0 + s, _ => return None };
+    (secs > 0.0).then_some(secs)
+}
+
+// ------------------------------------------------------------------ schedule + library
+pub async fn schedule(State(st): State<Shared>) -> Res<Markup> {
+    let slots = st.db.week_slots().await?;
+    let schedules = st.db.schedules().await?;
+    let workouts = st.db.workouts().await?;
+    let wd = chrono::Datelike::weekday(&today()).number_from_monday() as i64;
+    Ok(layout("Plan", "schedule", html! {
+        (header("Schedules", "Combined week", None))
+        div.legend { span { i style="background:var(--acc)" {} "Running" } span { i style="background:#E0A93B" {} "Exercises" } }
+        div.days {
+            @for d in 1..=7_i64 {
+                @let day: Vec<&Value> = slots.iter().filter(|x| x["weekday"].as_i64() == Some(d)).collect();
+                @if day.is_empty() {
+                    div.item style=(if d == wd { "border-color:var(--acc)" } else { "" }) { span.d { (&DAYS[d as usize][..3]) } span.dot.rest {} div.grow { span.muted { "Rest" } } }
+                }
+                @for x in day {
+                    div.item style=(if d == wd { "border-color:var(--acc)" } else { "" }) {
+                        span.d { (&DAYS[d as usize][..3]) }
+                        span class=(if s(x, "kind") == "running" { "dot" } else { "dot ex" }) {}
+                        a.grow href=(format!("/workout/{}", x["workout_id"])) style="color:inherit;text-decoration:none" { b { (s(x, "name")) } span.muted { (s(x, "schedule")) @if let Some(m) = x["minutes"].as_i64() { " · " (m) " min" } } }
+                        form method="post" action=(format!("/schedule/slot/{}/delete", x["id"])) { button.btn.ghost aria-label="Remove from schedule" style="min-height:36px;padding:0 12px" { "Remove" } }
+                    }
+                }
+            }
+        }
+        h2 { "Add a workout to a day" }
+        @if schedules.is_empty() || workouts.is_empty() {
+            p.muted { "Create a schedule and a workout first (below and in the " a href="/library" { "library" } ")." }
+        } @else {
+            form.stack method="post" action="/schedule/slot" {
+                select name="schedule_id" aria-label="Schedule" { @for x in &schedules { option value=(x["id"]) { (s(x, "name")) } } }
+                select name="workout_id" aria-label="Workout" { @for w in &workouts { option value=(w["id"]) { (s(w, "name")) } } }
+                select name="weekday" aria-label="Day" { @for d in 1..=7 { option value=(d) selected[d == wd] { (DAYS[d as usize]) } } }
+                button.btn.full { "Add to schedule" }
+            }
+        }
+        h2 { "New schedule" }
+        form.stack method="post" action="/schedule/new" {
+            input name="name" placeholder="Name, e.g. Half marathon base" required maxlength="60";
+            select name="kind" aria-label="Kind" { option value="running" { "Running" } option value="exercise" { "Exercises" } }
+            button.btn.ghost.full { "Create schedule" }
+        }
+        @if !schedules.is_empty() { p.muted { "Schedules: " @for (i, x) in schedules.iter().enumerate() { @if i > 0 { ", " } (s(x, "name")) } } }
+    }))
+}
+#[derive(Deserialize)]
+pub struct NewSchedule { name: String, kind: String }
+pub async fn schedule_new(State(st): State<Shared>, Form(f): Form<NewSchedule>) -> Res<Redirect> {
+    let kind = if f.kind == "exercise" { "exercise" } else { "running" };
+    if !clean(&f.name, 60).is_empty() { st.db.schedule_add(&clean(&f.name, 60), kind).await?; }
+    Ok(Redirect::to("/schedule"))
+}
+#[derive(Deserialize)]
+pub struct SlotForm { schedule_id: i64, workout_id: i64, weekday: i64 }
+pub async fn slot_add(State(st): State<Shared>, Form(f): Form<SlotForm>) -> Res<Redirect> {
+    st.db.slot_add(f.schedule_id, f.workout_id, f.weekday).await?;
+    Ok(Redirect::to("/schedule"))
+}
+pub async fn slot_del(State(st): State<Shared>, Path(id): Path<i64>) -> Res<Redirect> {
+    st.db.slot_del(id).await?;
+    Ok(Redirect::to("/schedule"))
+}
+
+pub async fn library(State(st): State<Shared>) -> Res<Markup> {
+    let ws = st.db.workouts().await?;
+    Ok(layout("Library", "more", html! {
+        (header("Workout library", "Saved workouts, no schedule needed", Some("/more")))
+        @if ws.is_empty() { p.muted { "No workouts yet. Create your first one below." } }
+        @for w in &ws {
+            (row(&format!("/workout/{}", w["id"]), s(w, "name"), &format!("{}{}", s(w, "kind"), w["minutes"].as_i64().map(|m| format!(" · {m} min")).unwrap_or_default()),
+                if w["slots"].as_i64().unwrap_or(0) == 0 { pill("No schedule", "mute") } else { pill("Scheduled", "") }))
+        }
+        h2 { "New workout" }
+        form.stack method="post" action="/library/new" {
+            input name="name" placeholder="Name, e.g. Strength A" required maxlength="60";
+            div.row { select name="kind" aria-label="Kind" { option value="running" { "Running" } option value="exercise" { "Exercises" } option value="mobility" { "Mobility" } } input name="minutes" inputmode="numeric" placeholder="Minutes"; }
+            textarea name="details" placeholder="Details: sets, reps, paces, one exercise per line" maxlength="2000" {}
+            button.btn.full { "Save workout" }
+        }
+    }))
+}
+#[derive(Deserialize)]
+pub struct NewWorkout { name: String, kind: String, minutes: String, details: String }
+pub async fn library_new(State(st): State<Shared>, Form(f): Form<NewWorkout>) -> Res<Redirect> {
+    let name = clean(&f.name, 60);
+    if name.is_empty() { return Ok(Redirect::to("/library")); }
+    let kind = ["running", "exercise", "mobility"].into_iter().find(|k| *k == f.kind).unwrap_or("running");
+    let id = st.db.workout_add(&name, kind, f.minutes.trim().parse().ok(), f.details.trim().chars().take(2000).collect::<String>().as_str()).await?;
+    Ok(Redirect::to(&format!("/workout/{id}")))
+}
+pub async fn workout(State(st): State<Shared>, Path(id): Path<i64>) -> Res<Markup> {
+    let Some(w) = st.db.workout_get(id).await? else { return Ok(layout("Workout", "more", html! { (header("Not found", "", Some("/library"))) })) };
+    let schedules = st.db.schedules().await?;
+    let wd = chrono::Datelike::weekday(&today()).number_from_monday() as i64;
+    Ok(layout("Workout", "more", html! {
+        (header(s(&w, "name"), "Workout", Some("/library")))
+        div.grid {
+            div.tile { div.label { "Kind" } div.value { (s(&w, "kind")) } }
+            div.tile { div.label { "Time" } div.value { (w["minutes"].as_i64().map(|m| m.to_string()).unwrap_or("–".into())) span.unit { " min" } } }
+        }
+        @if !s(&w, "details").is_empty() { div.card { pre.md { (s(&w, "details")) } } }
+        @if !schedules.is_empty() {
+            h2 { "Add to a schedule" }
+            form.stack method="post" action="/schedule/slot" {
+                input type="hidden" name="workout_id" value=(id);
+                select name="schedule_id" aria-label="Schedule" { @for x in &schedules { option value=(x["id"]) { (s(x, "name")) } } }
+                select name="weekday" aria-label="Day" { @for d in 1..=7 { option value=(d) selected[d == wd] { (DAYS[d as usize]) } } }
+                button.btn.full { "Add to schedule" }
+            }
+        }
+    }))
+}
+
+// ------------------------------------------------------------------ exercises
+#[derive(Deserialize)]
+pub struct Q { q: Option<String> }
+pub async fn exercises(State(st): State<Shared>, Query(q): Query<Q>) -> Res<Markup> {
+    ins::seed_exercises(&st).await?;
+    let term = q.q.unwrap_or_default();
+    let list = st.db.exercises(&term).await?;
+    Ok(layout("Exercises", "more", html! {
+        (header("Exercise database", "Open exercises with how-to steps", Some("/more")))
+        form method="get" action="/exercises" { input type="search" name="q" value=(term) placeholder="Search by name or muscle" aria-label="Search exercises"; }
+        @for e in &list { (row(&format!("/exercise/{}", e["id"]), s(e, "name"), &format!("{} · {}", s(e, "muscles"), s(e, "equipment")), html!{})) }
+        @if list.is_empty() { p.muted { "No exercises found." } }
+        form method="post" action="/exercises/import" style="margin-top:14px" {
+            button.btn.ghost.full { "Import the open exercise database (needs internet)" }
+        }
+    }))
+}
+pub async fn exercise(State(st): State<Shared>, Path(id): Path<i64>) -> Res<Markup> {
+    let Some(e) = st.db.exercise_get(id).await? else { return Ok(layout("Exercise", "more", html! { (header("Not found", "", Some("/exercises"))) })) };
+    let media = e["video_url"].as_str().filter(|u| u.starts_with("https://"));
+    Ok(layout("Exercise", "more", html! {
+        (header(s(&e, "name"), "Exercise", Some("/exercises")))
+        div.grid { div.tile { div.label { "Muscles" } b { (s(&e, "muscles")) } } div.tile { div.label { "Equipment" } b { (s(&e, "equipment")) } } }
+        @if let Some(u) = media {
+            @if u.ends_with(".jpg") || u.ends_with(".png") || u.ends_with(".gif") { img src=(u) alt=(format!("{}", s(&e, "name"))) loading="lazy" style="width:100%;border-radius:16px;margin:10px 0"; }
+            @else { p { a href=(u) rel="noopener" target="_blank" { "Watch how-to video" } } }
+        }
+        @if media.is_none_or(|u| u.ends_with(".jpg") || u.ends_with(".png") || u.ends_with(".gif")) {
+            p { a.btn.ghost href=(format!("https://www.youtube.com/results?search_query={}", enc_query(&format!("{} exercise how to", s(&e, "name"))))) rel="noopener noreferrer" target="_blank" { "Find a how-to video" } }
+        }
+        h2 { "How to" }
+        ol { @for step in s(&e, "steps").lines().filter(|l| !l.trim().is_empty()) { li style="margin:.4rem 0" { (step) } } }
+    }))
+}
+pub async fn exercises_import(State(st): State<Shared>) -> Res<Redirect> {
+    let url = "https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/dist/exercises.json";
+    let list: Vec<Value> = reqwest::Client::new().get(url).timeout(std::time::Duration::from_secs(30)).send().await?.error_for_status()?.json().await?;
+    for x in list.iter().take(1000) {
+        let Some(name) = x["name"].as_str() else { continue };
+        let muscles = x["primaryMuscles"].as_array().map(|a| a.iter().filter_map(|m| m.as_str()).collect::<Vec<_>>().join(", ")).unwrap_or_default();
+        let steps = x["instructions"].as_array().map(|a| a.iter().filter_map(|m| m.as_str()).collect::<Vec<_>>().join("\n")).unwrap_or_default();
+        let img = x["images"].as_array().and_then(|a| a.first()).and_then(|i| i.as_str()).map(|p| format!("https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/{p}"));
+        st.db.exercise_upsert(&clean(name, 100), &clean(&muscles, 100), x["equipment"].as_str().unwrap_or("body only"), &steps, img.as_deref()).await?;
+    }
+    Ok(Redirect::to("/exercises"))
+}
+
+// ------------------------------------------------------------------ goals
+pub async fn goals(State(st): State<Shared>) -> Res<Markup> {
+    let mut views = vec![];
+    for a in st.db.aims().await? { views.push(ins::aim_view(&st, &a).await); }
+    let metric = super::goal_rows(&st).await?;
+    let kg = st.db.weight_latest().await?;
+    Ok(layout("Goals", "more", html! {
+        (header("Goals", "Several at once", Some("/more")))
+        @if views.is_empty() { p.muted { "No goals yet. Add one below, or let the planner suggest what is realistic." } }
+        @for v in &views {
+            (aim_card(v))
+            form method="post" action=(format!("/goals/aim/{}/done", v["id"])) style="margin:-4px 0 8px" { button.btn.ghost style="min-height:36px;padding:0 12px;font-size:.8rem" { "Mark as done" } }
+        }
+        a.btn.full href="/goals/plan" { "Plan a goal" }
+        h2 { "Add a goal" }
+        form.stack method="post" action="/goals/aim" {
+            select name="kind" aria-label="Kind of goal" {
+                option value="race:5" { "Race time: 5 km" } option value="race:10" { "Race time: 10 km" } option value="race:21.1" { "Race time: half marathon" } option value="race:42.2" { "Race time: marathon" }
+                option value="weight:" { "Weight under (kg)" } option value="daily:steps" { "Steps a day" } option value="zone2:" { "Time in zone 2 (%)" }
+            }
+            input name="target" placeholder="Target: 45:00 for a 10 km, 80 for kg, 10000 for steps" required;
+            input name="name" placeholder="Name (optional)" maxlength="60";
+            label.f { "Target date (optional)" input type="date" name="deadline"; }
+            button.btn.full { "Add goal" }
+        }
+        h2 { "Weight" }
+        form.row method="post" action="/goals/weight" {
+            input name="kg" inputmode="decimal" placeholder=(kg.map(|k| format!("Latest {k:.1} kg")).unwrap_or("Today's weight in kg".into())) required;
+            button.btn { "Save" }
+        }
+        @if !metric.is_empty() {
+            h2 { "Trend goals" }
+            @for (g, p) in &metric {
+                div.card { b { (s(g, "name")) } div.muted { (s(g, "metric")) " → " (g["target"]) " by " (s(g, "deadline")) }
+                    @if let Some(p) = p { div { "Trend " (format!("{:+.2}", p.slope_per_day)) "/day, now ≈ " (format!("{:.1}", p.current)) ". " } } }
+            }
+        }
+    }))
+}
+#[derive(Deserialize)]
+pub struct AimForm { kind: String, target: String, name: Option<String>, deadline: Option<String> }
+pub async fn aim_add(State(st): State<Shared>, Form(f): Form<AimForm>) -> Res<Redirect> {
+    let (kind, extra) = f.kind.split_once(':').unwrap_or((&f.kind, ""));
+    let target = if kind == "race" { parse_time(&f.target) } else { f.target.trim().replace(',', ".").parse().ok() };
+    let Some(target) = target else { return Ok(Redirect::to("/goals")) };
+    let name = f.name.as_deref().map(|n| clean(n, 60)).filter(|n| !n.is_empty()).unwrap_or_else(|| match kind {
+        "race" => format!("{} km in {}", extra, ins::fmt_time(target)),
+        "weight" => format!("Weight under {target:.0} kg"),
+        "daily" => format!("{target:.0} steps a day"),
+        _ => format!("{target:.0}% in zone 2"),
+    });
+    let deadline = f.deadline.as_deref().and_then(parse_date).map(|d| d.to_string()).unwrap_or_default();
+    st.db.aim_add(&name, kind, target, extra, &deadline).await?;
+    Ok(Redirect::to("/goals"))
+}
+pub async fn aim_done(State(st): State<Shared>, Path(id): Path<i64>) -> Res<Redirect> {
+    st.db.aim_done(id).await?;
+    Ok(Redirect::to("/goals"))
+}
+#[derive(Deserialize)]
+pub struct Kg { kg: String }
+pub async fn weight_add(State(st): State<Shared>, Form(f): Form<Kg>) -> Res<Redirect> {
+    let kg = flt(&f.kg, 0.0);
+    if (20.0..400.0).contains(&kg) { st.db.weight_put(&today().to_string(), kg).await?; }
+    Ok(Redirect::to("/goals"))
+}
+#[derive(Deserialize)]
+pub struct PlanQ { dist: Option<String>, target: Option<String>, weeks: Option<String> }
+pub async fn goal_plan(State(st): State<Shared>, Query(q): Query<PlanQ>) -> Res<Markup> {
+    let dist = flt(q.dist.as_deref().unwrap_or("21.1"), 21.1);
+    let weeks = int(q.weeks.as_deref().unwrap_or("12"), 12).clamp(1, 52);
+    let target = q.target.as_deref().and_then(parse_time);
+    let result = match target { Some(t) => Some((t, ins::plan_race(&st, dist, t, weeks).await)), None => None };
+    Ok(layout("Goal planner", "more", html! {
+        (header("Plan a goal", "Goal planner", Some("/goals")))
+        form.stack method="get" action="/goals/plan" {
+            select name="dist" aria-label="Distance" { @for (v, l) in [("5", "5 km"), ("10", "10 km"), ("21.1", "Half marathon"), ("42.2", "Marathon")] { option value=(v) selected[(flt(v, 0.0) - dist).abs() < 0.01] { (l) } } }
+            input name="target" placeholder="Goal time, e.g. 1:45:00" value=(q.target.clone().unwrap_or_default()) required;
+            label.f { "Weeks to work on it" input type="number" name="weeks" min="1" max="52" value=(weeks); }
+            button.btn.full { "What is realistic?" }
+        }
+        @if let Some((t, p)) = &result {
+            div.grid {
+                div.tile { div.label { "Today" } div.value { (p.current.map(ins::fmt_time).unwrap_or("–".into())) } }
+                div.tile { div.label { "Achievable in " (weeks) " wk" } div.value { (p.achievable.map(ins::fmt_time).unwrap_or("–".into())) } }
+                div.tile { div.label { "Goal" } div.value { (ins::fmt_time(*t)) } }
+            }
+            @match (p.current, p.achievable, p.weeks_needed) {
+                (Some(_), Some(a), Some(w)) => { div.card.tint { b.tl { "Suggestion" } p style="margin:.3rem 0 0" { @if a <= *t { "Your goal looks realistic in " (weeks) " weeks." } @else { (ins::fmt_time(a)) " is realistic in " (weeks) " weeks. " (ins::fmt_time(*t)) " needs about " (w) " weeks." } } } }
+                _ => { div.card { "Not enough running data yet to estimate. Sync some runs first." } }
+            }
+            @if let Some(c) = &p.conflict { div.card.note { b { "Conflict with an injury" } p style="margin:.3rem 0 0" { (c) } } }
+            form.stack method="post" action="/goals/aim" {
+                input type="hidden" name="kind" value=(format!("race:{dist}"));
+                input type="hidden" name="target" value=(ins::fmt_time(*t));
+                @if let Some(a) = p.achievable { @if a > *t { div.row { button.btn.full name="target" value=(ins::fmt_time(a)) { "Set goal to " (ins::fmt_time(a)) } button.btn.ghost.full { "Keep " (ins::fmt_time(*t)) } } } @else { button.btn.full { "Set this goal" } } }
+            }
+        }
+    }))
+}
+
+// ------------------------------------------------------------------ zones
+pub async fn zones(State(st): State<Shared>) -> Res<Markup> {
+    let max = ins::max_hr(&st).await;
+    let stored = st.db.zones().await?;
+    let z: Vec<(i64, i64)> = if stored.len() == 5 { stored.iter().map(|r| (r["low"].as_i64().unwrap_or(0), r["high"].as_i64().unwrap_or(0))).collect() } else { ins::zones_from_max(if max > 0 { max } else { 190 }) };
+    let names = ["Recovery", "Aerobic (zone 2)", "Tempo", "Threshold", "Maximum"];
+    Ok(layout("Zones", "more", html! {
+        (header("Heart-rate zones", "Defined here", Some("/more")))
+        form.stack method="post" action="/zones" {
+            label.f { "Max heart rate (bpm)" input name="max_hr" inputmode="numeric" value=(if max > 0 { max.to_string() } else { String::new() }) placeholder="190"; }
+            div.card { @for (i, (lo, hi)) in z.iter().enumerate() {
+                div style="display:flex;align-items:center;gap:8px;margin:6px 0" {
+                    span class=(format!("z{}", i + 1)) style="width:10px;height:36px;border-radius:5px;flex:none" {}
+                    div style="flex:1" { b { "Zone " (i + 1) } br; span.muted { (names[i]) } }
+                    input name=(format!("lo{}", i + 1)) value=(lo) inputmode="numeric" aria-label=(format!("Zone {} low", i + 1)) style="width:76px";
+                    span { "–" }
+                    input name=(format!("hi{}", i + 1)) value=(hi) inputmode="numeric" aria-label=(format!("Zone {} high", i + 1)) style="width:76px";
+                }
+            } }
+            div.row { button.btn.full name="mode" value="save" { "Save zones" } button.btn.ghost.full name="mode" value="recalc" { "Recalculate from max" } }
+        }
+        div.card.note { b { "Garmin" } p style="margin:.3rem 0 0" { "The official Garmin API is read only, so zones cannot be written back yet. Copy them into Garmin Connect: Settings, User Settings, Heart Rate Zones. Writing back needs the unofficial login, which is not set up in this version." } }
+    }))
+}
+#[derive(Deserialize)]
+pub struct ZoneForm { max_hr: Option<String>, mode: Option<String>, lo1: Option<String>, hi1: Option<String>, lo2: Option<String>, hi2: Option<String>, lo3: Option<String>, hi3: Option<String>, lo4: Option<String>, hi4: Option<String>, lo5: Option<String>, hi5: Option<String> }
+pub async fn zones_post(State(st): State<Shared>, Form(f): Form<ZoneForm>) -> Res<Redirect> {
+    let max = int(f.max_hr.as_deref().unwrap_or(""), 0);
+    if (100..250).contains(&max) { st.db.setting_put("max_hr", &max.to_string()).await?; }
+    let get = |a: &Option<String>| int(a.as_deref().unwrap_or(""), 0);
+    let z = if f.mode.as_deref() == Some("recalc") && max > 0 { ins::zones_from_max(max) } else {
+        vec![(get(&f.lo1), get(&f.hi1)), (get(&f.lo2), get(&f.hi2)), (get(&f.lo3), get(&f.hi3)), (get(&f.lo4), get(&f.hi4)), (get(&f.lo5), get(&f.hi5))]
+    };
+    if z.iter().all(|(lo, hi)| *lo > 0 && hi >= lo && *hi < 260) { st.db.zones_put(&z).await?; }
+    Ok(Redirect::to("/zones"))
+}
+
+// ------------------------------------------------------------------ gear
+pub async fn gear(State(st): State<Shared>) -> Res<Markup> {
+    let list = st.db.gear().await?;
+    Ok(layout("Gear", "more", html! {
+        (header("Gear", "Wear is counted from your activities", Some("/more")))
+        @if list.is_empty() { p.muted { "No gear yet. Add your shoes below." } }
+        @for g in &list {
+            @let km = num(g, "km").unwrap_or(0.0); @let max = num(g, "max_km").unwrap_or(600.0).max(1.0); @let pct = (km / max * 100.0).min(100.0);
+            div.card {
+                div style="display:flex;justify-content:space-between;gap:8px" { b { (s(g, "name")) } (if pct >= 90.0 { pill("Replace soon", "warn") } else { pill("Good", "") }) }
+                p.muted style="margin:.2rem 0" { (format!("{km:.0}")) " of " (format!("{max:.0}")) " km · for " (s(g, "workout_types")) }
+                div.progress { i style=(format!("width:{pct}%")) {} }
+                form method="post" action=(format!("/gear/{}/retire", g["id"])) style="margin-top:8px" { button.btn.ghost style="min-height:36px;padding:0 12px;font-size:.8rem" { "Retire" } }
+            }
+        }
+        h2 { "Add gear" }
+        form.stack method="post" action="/gear" {
+            input name="name" placeholder="Name, e.g. Trainer shoes" required maxlength="60";
+            div.row { input name="max_km" inputmode="numeric" placeholder="Replace at km (600)"; input name="start_km" inputmode="numeric" placeholder="Km already worn (0)"; }
+            input name="types" placeholder="Used for, e.g. running (comma separated)" value="running";
+            label.f { "In use since" input type="date" name="start" value=(today().to_string()); }
+            button.btn.full { "Add gear" }
+        }
+    }))
+}
+#[derive(Deserialize)]
+pub struct GearForm { name: String, max_km: String, start_km: String, types: String, start: String }
+pub async fn gear_add(State(st): State<Shared>, Form(f): Form<GearForm>) -> Res<Redirect> {
+    let name = clean(&f.name, 60);
+    if !name.is_empty() { st.db.gear_add(&name, "shoes", flt(&f.max_km, 600.0).clamp(1.0, 100000.0), flt(&f.start_km, 0.0).max(0.0), &clean(&f.types, 80), &date_or_today(&f.start)).await?; }
+    Ok(Redirect::to("/gear"))
+}
+pub async fn gear_retire(State(st): State<Shared>, Path(id): Path<i64>) -> Res<Redirect> {
+    st.db.gear_retire(id).await?;
+    Ok(Redirect::to("/gear"))
+}
+
+// ------------------------------------------------------------------ events + injuries
+fn defaults(kind: &str) -> (i64, i64, i64) {
+    match kind { "baby" => (3, 2, 3), "puppy" => (2, 1, 2), "shifts" => (3, 2, 1), "injury" => (0, 1, 0), _ => (1, 1, 1) }
+}
+fn level(n: i64) -> &'static str { ["None", "Low", "Medium", "High"][n.clamp(0, 3) as usize] }
+pub async fn events(State(st): State<Shared>, Query(q): Query<EvQ>) -> Res<Markup> {
+    let all = q.all.is_some();
+    let list = st.db.events(!all).await?;
+    Ok(layout("Life events", "more", html! {
+        (header("Life events", "Things that affect training", Some("/more")))
+        div.row style="margin:6px 0" { a class=(if !all { "chip on" } else { "chip" }) href="/events" { "Open" } a class=(if all { "chip on" } else { "chip" }) href="/events?all=1" { "All" } a.btn href="/events/new" style="flex:none" { "+ New event" } }
+        @if list.is_empty() { p.muted { "Nothing open. Add an injury, a new baby, night shifts or anything that changes your training." } }
+        @for e in &list {
+            (row(&format!("/event/{}", e["id"]), s(e, "title"), &format!("{}{} · since {}", s(e, "kind"), if s(e, "body_part").is_empty() { String::new() } else { format!(" · {}", s(e, "body_part")) }, s(e, "start_date")),
+                if s(e, "status") == "open" { pill("Open", "warn") } else { pill("Closed", "mute") }))
+        }
+    }))
+}
+#[derive(Deserialize)]
+pub struct EvQ { all: Option<String> }
+pub async fn event_new() -> Res<Markup> {
+    Ok(layout("New event", "more", html! {
+        (header("New event", "Life events", Some("/events")))
+        form.stack method="post" action="/events" {
+            select name="kind" aria-label="Kind" { option value="injury" { "Injury" } option value="baby" { "Baby" } option value="puppy" { "Puppy" } option value="shifts" { "Night shifts" } option value="other" { "Other" } }
+            input name="title" placeholder="Name, e.g. Left calf" required maxlength="60";
+            div.row { input name="body_part" placeholder="Body part (injuries)"; select name="severity" aria-label="Severity (injuries)" { option value="1" { "Mild" } option value="2" { "Moderate" } option value="3" { "Severe" } } }
+            div.row { label.f { "Start" input type="date" name="start" value=(today().to_string()); } label.f { "End (optional)" input type="date" name="end"; } }
+            p.muted { "Leave the end empty to keep it open until you close it." }
+            h2 { "Impact on training" }
+            div.row { label.f { input type="radio" name="impact" value="infer" checked; " Let the coach suggest" } label.f { input type="radio" name="impact" value="manual"; " I set it" } }
+            @for (n, l) in [("sleep", "Sleep"), ("energy", "Energy"), ("time", "Time available")] {
+                label.f { (l) " (used when you set it yourself)" select name=(format!("impact_{n}")) { @for v in 0..=3 { option value=(v) { (level(v)) } } } }
+            }
+            button.btn.full { "Save event" }
+        }
+    }))
+}
+#[derive(Deserialize)]
+pub struct EventForm { kind: String, title: String, body_part: Option<String>, severity: Option<String>, start: String, end: Option<String>, impact: String, impact_sleep: Option<String>, impact_energy: Option<String>, impact_time: Option<String> }
+pub async fn event_add(State(st): State<Shared>, Form(f): Form<EventForm>) -> Res<Redirect> {
+    let kind = ["injury", "baby", "puppy", "shifts", "other"].into_iter().find(|k| *k == f.kind).unwrap_or("other");
+    let title = clean(&f.title, 60);
+    if title.is_empty() { return Ok(Redirect::to("/events/new")); }
+    let (imp, src) = if f.impact == "manual" {
+        ((int(f.impact_sleep.as_deref().unwrap_or(""), 0), int(f.impact_energy.as_deref().unwrap_or(""), 0), int(f.impact_time.as_deref().unwrap_or(""), 0)), "manual")
+    } else { (defaults(kind), "model") };
+    let sev = if kind == "injury" { int(f.severity.as_deref().unwrap_or(""), 1) } else { 0 };
+    let end = f.end.as_deref().and_then(parse_date).map(|d| d.to_string()).unwrap_or_default();
+    let id = st.db.event_add(kind, &title, &clean(f.body_part.as_deref().unwrap_or(""), 40), sev, &date_or_today(&f.start), &end, imp, src).await?;
+    Ok(Redirect::to(&format!("/event/{id}")))
+}
+pub async fn event(State(st): State<Shared>, Path(id): Path<i64>) -> Res<Markup> {
+    let Some(e) = st.db.event_get(id).await? else { return Ok(layout("Event", "more", html! { (header("Not found", "", Some("/events"))) })) };
+    let streak = st.db.pain_free_streak(id).await?;
+    let log = st.db.pain_log(id).await?;
+    let injury = s(&e, "kind") == "injury";
+    let sev = e["severity"].as_i64().unwrap_or(0);
+    let open = s(&e, "status") == "open";
+    Ok(layout("Event", "more", html! {
+        (header(s(&e, "title"), if injury { "Injury" } else { "Life event" }, Some("/events")))
+        div.top { span { (if open { pill("Open", "warn") } else { pill("Closed", "mute") }) } span.muted { "since " (s(&e, "start_date")) @if !s(&e, "end_date").is_empty() { " · until " (s(&e, "end_date")) } } }
+        @if injury {
+            div.grid {
+                div.tile { div.label { "Body part" } b { (s(&e, "body_part")) } }
+                div.tile { div.label { "Severity" } b { (["", "Mild", "Moderate", "Severe"][sev.clamp(0, 3) as usize]) } }
+                div.tile { div.label { "Phase" } b { (s(&e, "phase")) } }
+            }
+            h2 { "Pain-free workouts in a row" }
+            div.card { div.dots { @for i in 1..=5 { span class=(if i <= streak { "on" } else { "" }) { (i) } } } p.muted style="margin:.6rem 0 0" { "After 5 workouts without any pain the injury closes by itself." } }
+            div.card.note { b { "How it changes your workouts" } p style="margin:.3rem 0 0" { @match sev { 1 => "Slightly lighter load on the affected area. Hard sessions only when readiness is good.", 2 => "Hard sessions are replaced by easy ones. Lower load on the affected area.", _ => "Rest or cross-training only. No running until pain-free." } } }
+        } @else {
+            div.card { @for (l, k) in [("Sleep", "impact_sleep"), ("Energy", "impact_energy"), ("Time available", "impact_time")] { div style="display:flex;justify-content:space-between;margin:.3rem 0" { span { (l) } b { (level(e[k].as_i64().unwrap_or(0))) } } }
+                p.muted style="margin:.4rem 0 0" { (if s(&e, "impact_source") == "manual" { "Set by you" } else { "Suggested by the coach" }) } }
+        }
+        @if injury && open {
+            form.stack method="post" action=(format!("/event/{id}/pain")) {
+                h2 { "Log pain after a workout" }
+                select name="pain" aria-label="Pain level" { option value="0" { "No pain at all" } option value="1" { "Mild" } option value="2" { "Moderate" } option value="3" { "Strong" } }
+                button.btn.full { "Save" }
+            }
+        }
+        @if !log.is_empty() { h2 { "History" } div.card { table.laps { thead { tr { th { "Date" } th { "Pain" } } } tbody { @for r in &log { tr { td { (s(r, "date")) } td { (level(r["pain"].as_i64().unwrap_or(0))) } } } } } } }
+        @if open { form method="post" action=(format!("/event/{id}/close")) style="margin-top:10px" { button.btn.ghost.full { "Close " (if injury { "injury" } else { "event" }) } } }
+    }))
+}
+#[derive(Deserialize)]
+pub struct PainOnly { pain: i64 }
+pub async fn event_pain(State(st): State<Shared>, Path(id): Path<i64>, Form(f): Form<PainOnly>) -> Res<Redirect> {
+    st.db.pain_add(id, &today().to_string(), None, f.pain, "").await?;
+    maybe_close(&st, id).await?;
+    Ok(Redirect::to(&format!("/event/{id}")))
+}
+pub async fn event_close(State(st): State<Shared>, Path(id): Path<i64>) -> Res<Redirect> {
+    st.db.event_close(id, &today().to_string()).await?;
+    Ok(Redirect::to("/events"))
+}
+
+// ------------------------------------------------------------------ chat sessions (coach)
+pub async fn coach(State(st): State<Shared>) -> Res<Redirect> {
+    let existing = st.db.sessions(false).await?;
+    let id = match existing.first() { Some(x) => x["id"].as_i64().unwrap_or(0), None => st.db.session_new("New chat", false).await? };
+    Ok(Redirect::to(&format!("/session/{id}")))
+}
+pub async fn session_new(State(st): State<Shared>) -> Res<Redirect> {
+    let id = st.db.session_new("New chat", false).await?;
+    Ok(Redirect::to(&format!("/session/{id}")))
+}
+#[derive(Deserialize)]
+pub struct BgQ { bg: Option<String> }
+pub async fn sessions(State(st): State<Shared>, Query(q): Query<BgQ>) -> Res<Markup> {
+    let bg = q.bg.is_some();
+    let list = st.db.sessions(bg).await?;
+    Ok(layout("Sessions", "coach", html! {
+        (header("Sessions", "Your chats with the coach", Some("/coach")))
+        div.row style="margin:6px 0" { form method="post" action="/session/new" style="flex:none" { button.btn { "New chat" } } a class=(if bg { "chip on" } else { "chip" }) href=(if bg { "/sessions" } else { "/sessions?bg=1" }) { "Show background sessions" } }
+        @for x in &list { (row(&format!("/session/{}", x["id"]), s(x, "title"), s(x, "created").get(..10).unwrap_or(""), if x["background"].as_i64() == Some(1) { pill("Background", "mute") } else { html!{} })) }
+        p.muted { "Every prompt and answer is kept. Automatic sessions (like the ones that write your summaries) stay hidden unless you ask to see them." }
+    }))
+}
+pub async fn session(State(st): State<Shared>, Path(id): Path<i64>) -> Res<Markup> {
+    let Some(sess) = st.db.session_get(id).await? else { return Ok(layout("Chat", "coach", html! { (header("Not found", "", Some("/sessions"))) })) };
+    let msgs = st.db.session_msgs(id, 200).await?;
+    let ai = st.llm().is_some();
+    Ok(layout("Coach", "coach", html! {
+        div.top { div { p.sub { "Coach" } h1 { (s(&sess, "title")) } } a.btn.ghost href="/sessions" { "Sessions" } }
+        @if !ai { div.card.note { "The coach needs an AI key. " a href="/setup" { "Add one" } " (optional). Everything else works without it." } }
+        @if msgs.is_empty() && ai { div.card.tint { "Ask about last night, today's workout, your goals or an injury. The coach checks your data first, and only recommends changes: you approve them." } }
+        @for m in &msgs { div class=(format!("bubble {}", s(m, "role"))) { (s(m, "content")) } }
+        form.chatform method="post" action=(format!("/session/{id}/ask")) {
+            input name="q" placeholder="Ask your coach" required autocomplete="off" aria-label="Message" disabled[!ai];
+            button.btn disabled[!ai] aria-label="Send" { "Send" }
+        }
+    }))
+}
+#[derive(Deserialize)]
+pub struct Ask { q: String }
+pub async fn session_ask(State(st): State<Shared>, Path(id): Path<i64>, Form(f): Form<Ask>) -> Res<Redirect> {
+    let q = f.q.trim().chars().take(2000).collect::<String>();
+    if q.is_empty() || st.db.session_get(id).await?.is_none() { return Ok(Redirect::to("/coach")); }
+    let first = st.db.session_msgs(id, 1).await?.is_empty();
+    if first { st.db.session_rename(id, &clean(&q, 50)).await?; }
+    if let Err(e) = coach::ask_in(&st, &q, Some(id)).await {
+        st.db.session_log(id, "user", &q).await.ok();
+        st.db.session_log(id, "assistant", &format!("⚠ {e:#}")).await?;
+    }
+    Ok(Redirect::to(&format!("/session/{id}")))
+}
+
+// ------------------------------------------------------------------ MCP (read data + recommend, opt in, bearer token)
+pub async fn mcp_token(State(st): State<Shared>) -> Res<Markup> {
+    let mut b = [0u8; 24];
+    getrandom::getrandom(&mut b).map_err(|e| anyhow::anyhow!("rng: {e}"))?;
+    let token: String = b.iter().map(|x| format!("{x:02x}")).collect();
+    st.put_secret("mcp_token", &token).await?;
+    st.reload().await?;
+    Ok(layout("Token", "more", html! {
+        (header("Outside access token", "Shown once", Some("/settings")))
+        div.card.note { "Copy this now. It is stored encrypted and cannot be shown again." }
+        div.card { code style="word-break:break-all" { (token) } }
+        p.muted { "Use it as " code { "Authorization: Bearer <token>" } " on " code { "/mcp" } ". Clients can read your data and send recommendations. They cannot change your schedule." }
+    }))
+}
+/// Who is calling /mcp? Internal = the Claude Code CLI we started ourselves (always allowed, full tool set).
+/// Outside = a client with the user's token (only when the user switched outside access on).
+#[derive(PartialEq)]
+enum Caller { Internal, Outside, Nobody }
+async fn mcp_caller(st: &Shared, headers: &HeaderMap) -> Caller {
+    let Some(tok) = headers.get(h::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer ")) else { return Caller::Nobody };
+    if constant_eq(crate::state::internal_token().as_bytes(), tok.as_bytes()) { return Caller::Internal; }
+    if st.db.setting_get("mcp_enabled").await.ok().flatten().as_deref() != Some("1") { return Caller::Nobody; }
+    let Some(blob) = st.db.secret_get("mcp_token").await.ok().flatten() else { return Caller::Nobody };
+    match st.open_secret("mcp_token", &blob) { Some(t) if constant_eq(t.as_bytes(), tok.as_bytes()) => Caller::Outside, _ => Caller::Nobody }
+}
+fn constant_eq(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+pub async fn mcp(State(st): State<Shared>, headers: HeaderMap, Json(req): Json<Value>) -> Response {
+    let caller = mcp_caller(&st, &headers).await;
+    if caller == Caller::Nobody { return (StatusCode::UNAUTHORIZED, "outside access is off or the token is wrong").into_response(); }
+    let internal = caller == Caller::Internal;
+    let id = req["id"].clone();
+    let ok = |r: Value| Json(json!({"jsonrpc": "2.0", "id": id, "result": r})).into_response();
+    let method = req["method"].as_str().unwrap_or("");
+    if method.starts_with("notifications/") { return StatusCode::ACCEPTED.into_response(); }
+    match method {
+        "initialize" => ok(json!({"protocolVersion": "2025-03-26", "capabilities": {"tools": {}}, "serverInfo": {"name": "garmin-coach", "version": "0.2"}})),
+        "ping" => ok(json!({})),
+        "tools/list" => ok(json!({"tools": coach::mcp_tool_list(internal)})),
+        "tools/call" => {
+            let name = req["params"]["name"].as_str().unwrap_or("");
+            let allowed = coach::mcp_tool_list(internal).iter().any(|t| t["name"] == name);
+            if !allowed { return Json(json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32602, "message": "unknown tool"}})).into_response(); }
+            match coach::run_tool_pub(&st, name, &req["params"]["arguments"], internal).await {
+                Ok(v) => ok(json!({"content": [{"type": "text", "text": v.to_string()}]})),
+                Err(e) => ok(json!({"isError": true, "content": [{"type": "text", "text": format!("{e:#}")}]})),
+            }
+        }
+        _ => Json(json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": "method not found"}})).into_response(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_time;
+    #[test]
+    fn parses_times() {
+        assert_eq!(parse_time("45:00"), Some(2700.0));
+        assert_eq!(parse_time("1:45:00"), Some(6300.0));
+        assert_eq!(parse_time("90"), Some(90.0));
+        assert_eq!(parse_time("abc"), None);
+        assert_eq!(parse_time("0"), None);
+        assert_eq!(parse_time("1:2:3:4"), None);
+    }
+}
+
+// ---- web push ----------------------------------------------------------------------------
+pub async fn push_key(State(st): State<Shared>) -> Res<String> {
+    Ok(st.vapid().await?.public_b64())
+}
+#[derive(Deserialize)]
+pub struct SubKeys { p256dh: String, auth: String }
+#[derive(Deserialize)]
+pub struct Sub { endpoint: String, keys: Option<SubKeys> }
+pub async fn push_subscribe(State(st): State<Shared>, Json(s): Json<Sub>) -> Res<StatusCode> {
+    let Some(k) = s.keys else { return Ok(StatusCode::BAD_REQUEST) };
+    if !crate::push::endpoint_ok(&s.endpoint) || k.p256dh.len() > 200 || k.auth.len() > 64 { return Ok(StatusCode::BAD_REQUEST); }
+    if crate::push::encrypt(b"x", &k.p256dh, &k.auth).is_err() { return Ok(StatusCode::BAD_REQUEST); }
+    st.db.push_add(&s.endpoint, &k.p256dh, &k.auth).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+#[derive(Deserialize)]
+pub struct Unsub { endpoint: String }
+pub async fn push_unsubscribe(State(st): State<Shared>, Json(s): Json<Unsub>) -> Res<StatusCode> {
+    st.db.push_del(&s.endpoint).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+pub async fn push_test(State(st): State<Shared>) -> Res<Redirect> {
+    st.push_all("Coach", "Notifications work on this device.", "/notifications").await;
+    Ok(Redirect::to("/settings"))
+}
+pub async fn service_worker() -> Response {
+    ([(h::CONTENT_TYPE, "text/javascript"), (h::CACHE_CONTROL, "no-cache")], include_str!("../../static/sw.js")).into_response()
+}
+
+/// Percent-encode for a URL query value.
+fn enc_query(t: &str) -> String {
+    t.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+}
+#[cfg(test)]
+mod enc_tests {
+    #[test]
+    fn query_encoding() { assert_eq!(super::enc_query("Squat & lift"), "Squat%20%26%20lift"); }
+}

@@ -1,0 +1,320 @@
+//! The coach agent: system prompt + memory context + tool loop over the user's own data.
+use crate::{
+    ai::{Msg, ToolDef},
+    predict,
+    state::AppState,
+};
+use anyhow::{bail, Result};
+use serde_json::{json, Value};
+
+const MAX_STEPS: usize = 6;
+
+pub fn tools() -> Vec<ToolDef> {
+    vec![
+        ToolDef {
+            name: "run_script",
+            description: "Code Mode: run a short Rhai script that calls the other tools in one go, e.g. `let d = tool(\"get_daily_metrics\", #{days: 14}); let s = 0.0; for r in d { s += r.sleep_hours; } s / d.len()`. Returns the value of the last expression as JSON. Use it to combine or aggregate many reads without many round trips. No file, network or clock access; limited steps and time.",
+            schema: json!({"type":"object","properties":{"code":{"type":"string","maxLength":4000}},"required":["code"]}),
+        },
+        ToolDef {
+            name: "get_daily_metrics",
+            description: "Daily health rows (sleep_hours, sleep_score, hrv_last_night, resting_hr, stress_avg, body_battery_high/low, steps) for the last N days, oldest first.",
+            schema: json!({"type":"object","properties":{"days":{"type":"integer","minimum":1,"maximum":180}},"required":["days"]}),
+        },
+        ToolDef {
+            name: "get_activities",
+            description: "Most recent workouts (type, start, distance_m, duration_s, avg_hr, calories).",
+            schema: json!({"type":"object","properties":{"limit":{"type":"integer","minimum":1,"maximum":100}},"required":["limit"]}),
+        },
+        ToolDef {
+            name: "get_running_summary",
+            description: "Running analytics for the last N days compared with the previous N days: runs, km, time, pace, HR, longest run, elevation, training load, cadence/stride/ground contact, VO2max, HR-zone minutes, easy share (Z1-Z2), efficiency (m per heartbeat), plus weekly km for 12 weeks, ramp rate and personal bests.",
+            schema: json!({"type":"object","properties":{"days":{"type":"integer","minimum":7,"maximum":180}},"required":["days"]}),
+        },
+        ToolDef {
+            name: "get_run_detail",
+            description: "One run with its laps/splits (kind, distance_m, duration_s, avg_hr, cadence) and, when it is an interval session, a rep summary (reps, avg/best pace, fade). Use garmin_id from get_activities.",
+            schema: json!({"type":"object","properties":{"garmin_id":{"type":"integer"}},"required":["garmin_id"]}),
+        },
+        ToolDef {
+            name: "get_readiness",
+            description: "Today's readiness score (0-100) with the reasons, computed from HRV, resting HR, sleep and body battery vs. the athlete's 14-day baseline.",
+            schema: json!({"type":"object","properties":{}}),
+        },
+        ToolDef {
+            name: "get_goals",
+            description: "The user's active goals (name, metric, target, deadline).",
+            schema: json!({"type":"object","properties":{}}),
+        },
+        ToolDef {
+            name: "predict_metric",
+            description: "Linear trend projection of a daily metric over the last 60 days toward a target. Returns slope/day, current value and estimated days to reach the target.",
+            schema: json!({"type":"object","properties":{"metric":{"type":"string","enum":["resting_hr","hrv_last_night","sleep_hours","steps","stress_avg"]},"target":{"type":"number"},"deadline_in_days":{"type":"number"}},"required":["metric","target"]}),
+        },
+        ToolDef {
+            name: "save_plan",
+            description: "Persist a training plan (markdown) so it appears on the Plans page.",
+            schema: json!({"type":"object","properties":{"title":{"type":"string"},"weeks":{"type":"integer"},"markdown":{"type":"string"}},"required":["title","weeks","markdown"]}),
+        },
+        ToolDef {
+            name: "get_events",
+            description: "Life events (injuries, baby, puppy, night shifts) with severity, phase, impact and the pain-free workout streak. Open events affect training.",
+            schema: json!({"type":"object","properties":{}}),
+        },
+        ToolDef {
+            name: "log_event",
+            description: "Record a life event the user told you about. For injuries give body_part and severity 1-3. Impact values 0-3 are your best inference (they are marked as model-inferred).",
+            schema: json!({"type":"object","properties":{"kind":{"type":"string","enum":["injury","baby","puppy","shifts","other"]},"title":{"type":"string"},"body_part":{"type":"string"},"severity":{"type":"integer","minimum":1,"maximum":3},"start_date":{"type":"string"},"impact_sleep":{"type":"integer"},"impact_energy":{"type":"integer"},"impact_time":{"type":"integer"}},"required":["kind","title"]}),
+        },
+        ToolDef {
+            name: "get_aims",
+            description: "The user's goals with current progress (race times, weight, daily targets, zone 2 share).",
+            schema: json!({"type":"object","properties":{}}),
+        },
+        ToolDef {
+            name: "get_schedule",
+            description: "The combined weekly schedule (all active schedules): weekday 1=Mon..7=Sun, workout name, kind, minutes.",
+            schema: json!({"type":"object","properties":{}}),
+        },
+        ToolDef {
+            name: "get_gear",
+            description: "Gear with kilometres worn and the replace limit.",
+            schema: json!({"type":"object","properties":{}}),
+        },
+        ToolDef {
+            name: "recommend_change",
+            description: "Propose changing today's workout. This does NOT change anything: the user must approve it in the app. Always use this instead of claiming a change was made.",
+            schema: json!({"type":"object","properties":{"title":{"type":"string"},"from_workout":{"type":"string"},"to_workout":{"type":"string"},"reasons":{"type":"array","items":{"type":"string"}}},"required":["title","to_workout","reasons"]}),
+        },
+        ToolDef {
+            name: "remember",
+            description: "Store a durable fact about the user (preference, injury, constraint, decision, insight) in long-term memory.",
+            schema: json!({"type":"object","properties":{"kind":{"type":"string","enum":["preference","injury","constraint","decision","insight"]},"content":{"type":"string"}},"required":["kind","content"]}),
+        },
+        ToolDef {
+            name: "recall",
+            description: "Search long-term memory by keyword (empty query = most recent).",
+            schema: json!({"type":"object","properties":{"query":{"type":"string"}}}),
+        },
+    ]
+}
+
+pub async fn system_prompt(st: &AppState) -> String {
+    let memories = st.db.recall("", 15).await.unwrap_or_default();
+    let goals = st.db.goals().await.unwrap_or_default();
+    let today = chrono::Local::now().format("%A %Y-%m-%d");
+    format!(
+        "You are a personal running/fitness coach and data analyst for ONE athlete, backed by their Garmin data.\n\
+         Today is {today}. Be concise, specific and motivating; cite numbers from the data. \
+         ALWAYS fetch data with tools before making claims about the athlete's state; never invent metrics. \
+         When you learn a durable fact (injury, preference, schedule constraint, a decision), call `remember`. \
+         When asked for a plan, build it from recent load and recovery, keep progression sane (<=10% weekly volume increase, \
+         easy/hard alternation, deload every 3-4 weeks) and save it with `save_plan`. \
+         You are not a doctor: for pain, dizziness or illness advise rest and professional care. \
+         You can never change the schedule yourself: to change a workout call `recommend_change` and tell the user it waits for their approval. \
+         Check open life events (injuries, night shifts, baby...) with `get_events` before recommending hard training.\n\n\
+         LONG-TERM MEMORY (most recent first):\n{}\n\nACTIVE GOALS:\n{}",
+        serde_json::to_string(&memories).unwrap_or_default(),
+        serde_json::to_string(&goals).unwrap_or_default(),
+    )
+}
+
+/// One user turn -> run the tool loop -> final assistant text. Persists the exchange.
+pub async fn ask(st: &std::sync::Arc<AppState>, question: &str) -> Result<String> {
+    ask_in(st, question, None).await
+}
+
+/// Same, but inside a chat session (history and log live in that session).
+pub async fn ask_in(st: &std::sync::Arc<AppState>, question: &str, session: Option<i64>) -> Result<String> {
+    let Some(llm) = st.llm() else {
+        bail!("AI coach is not set up yet. Add an AI key in Settings (optional).");
+    };
+    let system = system_prompt(st).await;
+    let mut msgs: Vec<Msg> = vec![];
+    let history = match session {
+        Some(id) => st.db.session_msgs(id, 12).await.unwrap_or_default(),
+        None => st.db.recent_chat(12).await.unwrap_or_default(),
+    };
+    for row in history {
+        let content = row["content"].as_str().unwrap_or("").to_string();
+        match row["role"].as_str() {
+            Some("user") => msgs.push(Msg::User(content)),
+            Some("assistant") => msgs.push(Msg::Assistant { text: content, calls: vec![] }),
+            _ => {}
+        }
+    }
+    msgs.push(Msg::User(question.to_string()));
+    match session { Some(id) => st.db.session_log(id, "user", question).await.ok(), None => st.db.log_chat("user", question).await.ok() };
+
+    let defs = tools();
+    for _ in 0..MAX_STEPS {
+        let reply = llm.complete(&system, &msgs, &defs).await?;
+        if reply.calls.is_empty() {
+            match session { Some(id) => st.db.session_log(id, "assistant", &reply.text).await.ok(), None => st.db.log_chat("assistant", &reply.text).await.ok() };
+            return Ok(reply.text);
+        }
+        msgs.push(Msg::Assistant { text: reply.text.clone(), calls: reply.calls.clone() });
+        for c in reply.calls {
+            let out = match run_tool_pub(st, &c.name, &c.args, true).await {
+                Ok(v) => v.to_string(),
+                Err(e) => json!({"error": format!("{e:#}")}).to_string(),
+            };
+            msgs.push(Msg::ToolResult { id: c.id, content: out });
+        }
+    }
+    bail!("coach exceeded {MAX_STEPS} tool steps")
+}
+
+/// Day-indexed series for a daily metric (for trend/prediction).
+pub fn series(rows: &[Value], metric: &str) -> Vec<(f64, f64)> {
+    let Some(first) = rows.first().and_then(|r| r["date"].as_str()).and_then(parse_date) else {
+        return vec![];
+    };
+    rows.iter()
+        .filter_map(|r| {
+            let d = parse_date(r["date"].as_str()?)?;
+            Some(((d - first).num_days() as f64, r[metric].as_f64()?))
+        })
+        .collect()
+}
+fn parse_date(s: &str) -> Option<chrono::NaiveDate> {
+    chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").ok()
+}
+
+pub async fn run_tool_pub(st: &std::sync::Arc<AppState>, name: &str, a: &Value, internal: bool) -> Result<Value> {
+    if name == "run_script" {
+        return run_script(st.clone(), a["code"].as_str().unwrap_or(""), internal).await;
+    }
+    run_tool(st, name, a).await
+}
+
+/// Code Mode. The script runs in a Rhai sandbox (no I/O, no clock, op/time/size limits) and can only call
+/// tools that this caller may call anyway (an outside client gets the read tools and recommend_change).
+pub async fn run_script(st: std::sync::Arc<AppState>, code: &str, internal: bool) -> Result<Value> {
+    if code.len() > 4000 { bail!("script too long (max 4000 characters)"); }
+    let code = code.to_string();
+    let handle = tokio::runtime::Handle::current();
+    let allowed: Vec<String> = mcp_tool_list(internal).iter().filter_map(|t| t["name"].as_str().map(String::from)).filter(|n| n != "run_script").collect();
+    let out = tokio::task::spawn_blocking(move || -> Result<Value> {
+        let mut e = rhai::Engine::new_raw();
+        { use rhai::packages::Package; e.register_global_module(rhai::packages::StandardPackage::new().as_shared_module()); }
+        e.set_max_operations(300_000);
+        e.set_max_call_levels(24);
+        e.set_max_expr_depths(48, 24);
+        e.set_max_string_size(20_000);
+        e.set_max_array_size(5_000);
+        e.set_max_map_size(2_000);
+        let t0 = std::time::Instant::now();
+        e.on_progress(move |_| if t0.elapsed() > std::time::Duration::from_secs(5) { Some("time limit".into()) } else { None });
+        let calls = std::cell::Cell::new(0u32);
+        let calls = std::rc::Rc::new(calls);
+        e.register_fn("tool", move |name: &str, args: rhai::Map| -> Result<rhai::Dynamic, Box<rhai::EvalAltResult>> {
+            calls.set(calls.get() + 1);
+            if calls.get() > 30 { return Err("too many tool calls (max 30)".into()); }
+            if !allowed.iter().any(|a| a == name) { return Err(format!("tool '{name}' is not available here").into()); }
+            let args: Value = rhai::serde::from_dynamic(&rhai::Dynamic::from(args)).map_err(|e| e.to_string())?;
+            let v = handle.block_on(run_tool(&st, name, &args)).map_err(|e| format!("{e:#}"))?;
+            rhai::serde::to_dynamic(v).map_err(|e| e.to_string().into())
+        });
+        let res: rhai::Dynamic = e.eval(&code).map_err(|e| anyhow::anyhow!("script error: {e}"))?;
+        let v: Value = rhai::serde::from_dynamic(&res).map_err(|e| anyhow::anyhow!("result not serialisable: {e}"))?;
+        Ok(v)
+    }).await??;
+    let s = out.to_string();
+    if s.len() > 20_000 { bail!("result too large ({} bytes); aggregate inside the script", s.len()); }
+    Ok(out)
+}
+
+async fn run_tool(st: &AppState, name: &str, a: &Value) -> Result<Value> {
+    Ok(match name {
+        "get_daily_metrics" => Value::Array(st.db.recent_daily(a["days"].as_i64().unwrap_or(14).clamp(1, 180)).await?),
+        "get_running_summary" => {
+            let days = a["days"].as_i64().unwrap_or(30).clamp(7, 180);
+            let today = chrono::Local::now().date_naive();
+            let since = (today - chrono::Duration::days(days.max(84) * 2)).to_string();
+            crate::running::summary_json(&st.db.runs_since(&since).await?, days, today)
+        }
+        "get_run_detail" => {
+            let id = a["garmin_id"].as_i64().unwrap_or(0);
+            match st.db.run_by_id(id).await? {
+                Some(run) => {
+                    let splits = st.db.splits(id).await?;
+                    json!({"run": run, "laps": splits, "intervals": crate::running::intervals(&splits)})
+                }
+                None => json!({"error": "no such activity"}),
+            }
+        }
+        "get_activities" => Value::Array(st.db.recent_activities(a["limit"].as_i64().unwrap_or(10).clamp(1, 100)).await?),
+        "get_readiness" => match crate::readiness::compute(&st.db.recent_daily(15).await?) {
+            Some(r) => serde_json::to_value(r)?,
+            None => json!({"error": "not enough data"}),
+        },
+        "get_goals" => Value::Array(st.db.goals().await?),
+        "predict_metric" => {
+            let rows = st.db.recent_daily(60).await?;
+            let metric = a["metric"].as_str().unwrap_or("resting_hr");
+            let s = series(&rows, metric);
+            match predict::project(&s, a["target"].as_f64().unwrap_or(0.0), a["deadline_in_days"].as_f64()) {
+                Some(p) => serde_json::to_value(p)?,
+                None => json!({"error": "not enough data points (need >= 3)"}),
+            }
+        }
+        "save_plan" => {
+            st.db
+                .save_plan(
+                    a["title"].as_str().unwrap_or("Training plan"),
+                    a["weeks"].as_i64().unwrap_or(4),
+                    a["markdown"].as_str().unwrap_or(""),
+                )
+                .await?;
+            json!({"saved": true})
+        }
+        "get_events" => {
+            let mut ev = st.db.events(true).await?;
+            for e in ev.iter_mut() {
+                let id = e["id"].as_i64().unwrap_or(0);
+                e["pain_free_streak"] = json!(st.db.pain_free_streak(id).await?);
+            }
+            Value::Array(ev)
+        }
+        "log_event" => {
+            let today = chrono::Local::now().date_naive().to_string();
+            let start = a["start_date"].as_str().filter(|d| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").is_ok()).unwrap_or(&today).to_string();
+            let id = st.db.event_add(
+                a["kind"].as_str().unwrap_or("other"), a["title"].as_str().unwrap_or("Event"), a["body_part"].as_str().unwrap_or(""),
+                a["severity"].as_i64().unwrap_or(0), &start, "",
+                (a["impact_sleep"].as_i64().unwrap_or(0), a["impact_energy"].as_i64().unwrap_or(0), a["impact_time"].as_i64().unwrap_or(0)), "model").await?;
+            json!({"saved": true, "id": id})
+        }
+        "get_aims" => {
+            let mut out = vec![];
+            for g in st.db.aims().await? { out.push(crate::insights::aim_view(st, &g).await); }
+            Value::Array(out)
+        }
+        "get_schedule" => Value::Array(st.db.week_slots().await?),
+        "get_gear" => Value::Array(st.db.gear().await?),
+        "recommend_change" => {
+            let reasons: Vec<String> = a["reasons"].as_array().map(|r| r.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+            let today = chrono::Local::now().date_naive().to_string();
+            let id = st.db.rec_add(&today, a["title"].as_str().unwrap_or("Change today's workout"), "", a["from_workout"].as_str().unwrap_or(""), a["to_workout"].as_str().unwrap_or(""), &reasons, "ai").await?;
+            st.notify("recommendation", "Recommendation", a["title"].as_str().unwrap_or(""), &format!("/recommendation/{id}")).await?;
+            json!({"proposed": true, "id": id, "note": "waiting for the user's approval; nothing was changed"})
+        }
+        "remember" => {
+            st.db.remember(a["kind"].as_str().unwrap_or("insight"), a["content"].as_str().unwrap_or("")).await?;
+            json!({"remembered": true})
+        }
+        "recall" => Value::Array(st.db.recall(a["query"].as_str().unwrap_or(""), 10).await?),
+        other => bail!("unknown tool {other}"),
+    })
+}
+
+/// Tools an OUTSIDE client may call over MCP: read data and recommend. Nothing that writes (except a pending recommendation).
+pub const OUTSIDE_TOOLS: [&str; 12] = [
+    "run_script", "get_daily_metrics", "get_activities", "get_running_summary", "get_run_detail", "get_readiness", "get_goals",
+    "get_events", "get_aims", "get_schedule", "get_gear", "recommend_change",
+];
+pub fn mcp_tool_list(internal: bool) -> Vec<Value> {
+    tools().into_iter().filter(|t| internal || OUTSIDE_TOOLS.contains(&t.name))
+        .map(|t| json!({"name": t.name, "description": t.description, "inputSchema": t.schema})).collect()
+}

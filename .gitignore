@@ -1,0 +1,13 @@
+/target
+.env
+.env.*
+.DS_Store
+!.env.example
+/data
+/secrets
+/exports
+*.db
+*.db-wal
+*.db-shm
+_to_delete/
+_tools/
