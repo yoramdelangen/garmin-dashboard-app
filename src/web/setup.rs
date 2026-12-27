@@ -95,18 +95,8 @@ async fn wizard(st: &Shared, flash: Flash) -> Markup {
                 } @else {
                     @if ai_ok {
                         p.ok { "Connected: " (connected_label) "." }
-                        @if !models.is_empty() {
-                            form.stack data-on:submit="@post('/setup/ai/model', {contentType: 'form'})" {
-                                label.muted { "Model" }
-                                select name="model" {
-                                    @for m in &models { option value=(m) selected[Some(m) == current_model.as_ref()] { (m) } }
-                                }
-                                button.btn { "Use this model" }
-                            }
-                        } @else if using_cli {
-                            p.muted { "Using the model the tool picks by default." }
-                        }
-                        p.muted { "Switch to another AI:" }
+                        @if using_cli && models.is_empty() { p.muted { "Using the model the tool picks by default." } }
+                        p.muted { "Pick an AI below. You can choose its model once it is connected." }
                     } @else if ai_skipped {
                         p.muted { "Skipped. The dashboard works without AI; add one any time." }
                     } @else {
@@ -118,6 +108,17 @@ async fn wizard(st: &Shared, flash: Flash) -> Markup {
                                 label.prov {
                                     input type="radio" name="prov" value=(key) data-bind:prov;
                                     span { b { (name) } br; span.muted { (sub) } }
+                                }
+                            }
+                        }
+                        @if ai_ok && !models.is_empty() {
+                            div data-show=(format!("$prov == '{provider}'")) {
+                                form.stack data-on:submit="@post('/setup/ai/model', {contentType: 'form'})" {
+                                    label.muted { "Model for " (connected_label) }
+                                    select name="model" {
+                                        @for m in &models { option value=(m) selected[Some(m) == current_model.as_ref()] { (m) } }
+                                    }
+                                    button.btn { "Use this model" }
                                 }
                             }
                         }
