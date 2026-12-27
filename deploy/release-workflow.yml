@@ -1,0 +1,177 @@
+name: Release
+
+# Nothing is built on ordinary pushes or pull requests. An image is built only when you release, in one of two ways:
+#
+#  1. GitHub release: create a release in the GitHub UI with a tag vX.Y.Z (target: main) and publish it.
+#  2. Manual: Actions > Release > Run workflow, enter the production version (X.Y.Z, no "v").
+#     The workflow creates the tag and the GitHub release for you.
+#
+# In both cases the workflow bumps `version` in Cargo.toml (and Cargo.lock), commits that to main,
+# runs the tests, builds linux/amd64 (ARM64 is skipped for now) and publishes ghcr.io/<owner>/<repo>
+# as :X.Y.Z, :X.Y, :X (not for 0.x) and :latest.
+# Commits made with GITHUB_TOKEN do not trigger other workflows, so there is no loop.
+# If main is branch-protected, allow github-actions[bot] to push, or this workflow cannot commit the bump.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Production version, e.g. 0.2.0 (no leading v)"
+        required: true
+        type: string
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
+      sha: ${{ steps.bump.outputs.sha }}
+      create_release: ${{ steps.v.outputs.create_release }}
+    steps:
+      - name: Work out the version
+        id: v
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT: ${{ inputs.version }}
+          TAG_NAME: ${{ github.event.release.tag_name }}
+        run: |
+          if [ "$EVENT" = "release" ]; then raw="${TAG_NAME#v}"; create=false; else raw="${INPUT#v}"; create=true; fi
+          if ! [[ "$raw" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::'$raw' is not a production version like 1.2.3"; exit 1
+          fi
+          echo "version=$raw" >> "$GITHUB_OUTPUT"
+          echo "tag=v$raw" >> "$GITHUB_OUTPUT"
+          echo "create_release=$create" >> "$GITHUB_OUTPUT"
+
+      # Manual run: start from the tip of main. Release: start from the commit the tag points at.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'release' && github.event.release.tag_name || 'main' }}
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Refuse a version that already exists
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/${{ steps.v.outputs.tag }}" >/dev/null; then
+            echo "::error::tag ${{ steps.v.outputs.tag }} already exists"; exit 1
+          fi
+
+      - name: Bump Cargo.toml and Cargo.lock, commit
+        id: bump
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          sed -i '0,/^version = ".*"/s//version = "'"$VERSION"'"/' Cargo.toml
+          cargo update --workspace
+          if ! git diff --quiet; then
+            git add Cargo.toml Cargo.lock
+            git commit -m "chore(release): v$VERSION"
+          fi
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Push the bump to main
+        env:
+          SHA: ${{ steps.bump.outputs.sha }}
+        run: |
+          # Manual run starts on main, so this is a plain push. For a release the bump sits on the tagged
+          # commit; if main has moved on, replay just that one commit on top of it.
+          if ! git push origin "HEAD:main" 2>/dev/null; then
+            git fetch origin main
+            git checkout -B main origin/main
+            git cherry-pick "$SHA" || { git cherry-pick --abort; git reset -q --hard origin/main; echo "::warning::could not replay the version bump on main; bump Cargo.toml by hand"; exit 0; }
+            git push origin main
+          fi
+
+      - name: Point the tag at the commit that gets built
+        env:
+          TAG: ${{ steps.v.outputs.tag }}
+          SHA: ${{ steps.bump.outputs.sha }}
+        run: |
+          git tag -f "$TAG" "$SHA"
+          git push -f origin "refs/tags/$TAG"
+
+  test:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Cargo.toml must say the release version
+        run: |
+          have="$(cargo metadata --no-deps --format-version 1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["packages"][0]["version"])')"
+          [ "$have" = "${{ needs.prepare.outputs.version }}" ] || { echo "::error::Cargo.toml says $have"; exit 1; }
+      - run: cargo test --locked
+
+  # linux/amd64 only for now. To add ARM64 later, build on ubuntu-24.04-arm too and join the two images with `docker buildx imagetools create`.
+  publish:
+    needs: [prepare, test]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      - name: Lowercase image name
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+      - name: Image tags
+        id: tags
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          major="${VERSION%%.*}"; minor="${VERSION#*.}"; minor="${minor%%.*}"
+          {
+            echo "list<<EOT"
+            echo "${IMAGE}:${VERSION}"
+            echo "${IMAGE}:${major}.${minor}"
+            echo "${IMAGE}:latest"
+            [ "$major" != "0" ] && echo "${IMAGE}:${major}"
+            echo "EOT"
+          } >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.tags.outputs.list }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ needs.prepare.outputs.version }}
+            org.opencontainers.image.revision=${{ needs.prepare.outputs.sha }}
+          build-args: |
+            VERSION=${{ needs.prepare.outputs.version }}
+            REVISION=${{ needs.prepare.outputs.sha }}
+            CLI_REFRESH=${{ github.run_id }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Create the GitHub release (manual runs only)
+        if: needs.prepare.outputs.create_release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "$TAG"

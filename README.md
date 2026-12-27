@@ -59,9 +59,10 @@ Optional env vars (all listed, commented out, in `.env.example`) win over the wi
 
 ## Releases and the Docker image
 
-Images are built by GitHub Actions (`.github/workflows/docker.yml`) for `linux/amd64` and `linux/arm64` and published to `ghcr.io/<owner>/<repo>`.
+Images are built only when you release (`.github/workflows/release.yml`, source in `deploy/release-workflow.yml`), never on ordinary pushes. Only `linux/amd64` is built for now (ARM64 is skipped, so it won't run on a Raspberry Pi until that is added back). Images go to `ghcr.io/<owner>/<repo>`.
 
-- Push to `main` -> `:edge`. Pull request -> tests + a build that is not published.
-- Release: set `version` in `Cargo.toml` (e.g. `0.2.0`), commit, then `git tag v0.2.0 && git push origin v0.2.0`. The tag must match `Cargo.toml`. That publishes `:0.2.0`, `:0.2` (and `:0` from 1.0 on), `:latest` and creates a GitHub release.
+- **GitHub release:** create a release with tag `vX.Y.Z` (target `main`) and publish it.
+- **Manual:** Actions > Release > Run workflow, enter the version `X.Y.Z`. The workflow creates the tag and the GitHub release.
+- Either way the workflow bumps `version` in `Cargo.toml` and `Cargo.lock`, commits that to `main` (`chore(release): vX.Y.Z`), runs the tests, builds and publishes `:X.Y.Z`, `:X.Y`, `:X` (from 1.0) and `:latest`. If `main` is branch-protected, allow `github-actions[bot]` to push.
 - Each release image ships the latest Codex and Claude Code command-line tools as of build time.
 - On the Pi: put `GARMIN_COACH_IMAGE=ghcr.io/<owner>/<repo>:latest` in a `.env` next to `docker-compose.yml`, then `docker compose pull && docker compose up -d`. If the package is private: `echo <token with read:packages> | docker login ghcr.io -u <user> --password-stdin`.
