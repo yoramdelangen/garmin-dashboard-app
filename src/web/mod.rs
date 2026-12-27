@@ -68,6 +68,7 @@ pub fn router(st: Shared) -> Router {
         .route("/goals/plan", get(pages2::goal_plan))
         .route("/goals/aim", post(pages2::aim_add))
         .route("/goals/aim/{id}/done", post(pages2::aim_done))
+        .route("/goals/prioritise", post(pages2::goals_prioritise))
         .route("/goals/weight", post(pages2::weight_add))
         .route("/zones", get(pages2::zones).post(pages2::zones_post))
         .route("/gear", get(pages2::gear).post(pages2::gear_add))

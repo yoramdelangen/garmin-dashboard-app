@@ -102,6 +102,8 @@ pub fn tools() -> Vec<ToolDef> {
 pub async fn system_prompt(st: &AppState) -> String {
     let memories = st.db.recall("", 15).await.unwrap_or_default();
     let goals = st.db.goals().await.unwrap_or_default();
+    let mut aims = vec![];
+    for a in st.db.aims().await.unwrap_or_default() { aims.push(crate::insights::aim_view(st, &a).await); }
     let today = chrono::Local::now().format("%A %Y-%m-%d");
     format!(
         "You are a personal running/fitness coach and data analyst for ONE athlete, backed by their Garmin data.\n\
@@ -113,9 +115,12 @@ pub async fn system_prompt(st: &AppState) -> String {
          You are not a doctor: for pain, dizziness or illness advise rest and professional care. \
          You can never change the schedule yourself: to change a workout call `recommend_change` and tell the user it waits for their approval. \
          Check open life events (injuries, night shifts, baby...) with `get_events` before recommending hard training.\n\n\
-         LONG-TERM MEMORY (most recent first):\n{}\n\nACTIVE GOALS:\n{}",
+         The athlete may have SEVERAL goals at once. When asked what to target first, compare them with `get_aims` (target, current level, deadline, progress), \
+         weigh deadlines, realism, injuries and recovery, say which can run in parallel and which conflict, then recommend an order.\n\n\
+         LONG-TERM MEMORY (most recent first):\n{}\n\nACTIVE GOALS (trend):\n{}\n\nACTIVE AIMS (race times, weight, steps, zone 2):\n{}",
         serde_json::to_string(&memories).unwrap_or_default(),
         serde_json::to_string(&goals).unwrap_or_default(),
+        serde_json::to_string(&aims).unwrap_or_default(),
     )
 }
 

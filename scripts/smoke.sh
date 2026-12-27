@@ -92,5 +92,12 @@ check "datastar.js is served" 200 "$(code $A $B/static/datastar.js)"
 check "mcp off again" 401 "$(code -X POST $B/mcp -H 'content-type: application/json' -H "Authorization: Bearer $TOKEN" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')"
 # mcp is off by default
 
+# several goals at once, visible errors, and the "which first" button
+for t in "kind=race:10&target=45:00" "kind=weight:&target=75.5" "kind=daily:steps&target=10000" "kind=zone2:&target=70"; do code $A -X POST $B/goals/aim -d "$t" >/dev/null; done
+n=$(curl -s $A $B/goals | grep -o "Mark as done" | wc -l); [ "$n" -ge 4 ] && echo "ok   several goals can be added ($n)" || { echo "FAIL several goals ($n)"; fail=1; }
+code $A -X POST $B/goals/aim -d 'kind=race:5&target=sub20' >/dev/null
+curl -s $A "$B/goals?err=That+target+isn%27t+valid" | grep -q "isn&#39;t valid\|isn't valid" && echo "ok   bad target shows an error" || { echo "FAIL goal error"; fail=1; }
+curl -s $A $B/goals | grep -q "Which goal should I focus on first" && echo "ok   which-goal-first button" || { echo "FAIL which-first"; fail=1; }
+
 echo; [ $fail = 0 ] && echo "ALL OK" || echo "SOME FAILED"
 exit $fail

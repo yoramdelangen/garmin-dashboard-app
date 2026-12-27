@@ -114,6 +114,7 @@ pub async fn home_extras(st: &Shared) -> anyhow::Result<Markup> {
         @if !aims.is_empty() {
             h2 { "Goals" }
             @for a in &aims { (aim_card(a)) }
+            a.chip href="/goals" { "All goals and add more" }
         }
     })
 }

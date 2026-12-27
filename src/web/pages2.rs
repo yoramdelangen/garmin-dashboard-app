@@ -193,19 +193,26 @@ pub async fn exercises_import(State(st): State<Shared>) -> Res<Redirect> {
 }
 
 // ------------------------------------------------------------------ goals
-pub async fn goals(State(st): State<Shared>) -> Res<Markup> {
+#[derive(Deserialize)]
+pub struct GoalFlash { err: Option<String>, ok: Option<String> }
+pub async fn goals(State(st): State<Shared>, Query(fl): Query<GoalFlash>) -> Res<Markup> {
     let mut views = vec![];
     for a in st.db.aims().await? { views.push(ins::aim_view(&st, &a).await); }
     let metric = super::goal_rows(&st).await?;
     let kg = st.db.weight_latest().await?;
     Ok(layout("Goals", "more", html! {
         (header("Goals", "Several at once", Some("/more")))
+        @if let Some(e) = &fl.err { div.error { (clean(e, 200)) } }
+        @if let Some(o) = &fl.ok { div.toast { (clean(o, 200)) } }
         @if views.is_empty() { p.muted { "No goals yet. Add one below, or let the planner suggest what is realistic." } }
         @for v in &views {
             (aim_card(v))
             form method="post" action=(format!("/goals/aim/{}/done", v["id"])) style="margin:-4px 0 8px" { button.btn.ghost style="min-height:36px;padding:0 12px;font-size:.8rem" { "Mark as done" } }
         }
-        a.btn.full href="/goals/plan" { "Plan a goal" }
+        @if views.len() + metric.len() >= 2 {
+            form method="post" action="/goals/prioritise" { button.btn.full { "Which goal should I focus on first?" } }
+        }
+        a.btn.ghost.full href="/goals/plan" { "Plan a goal" }
         h2 { "Add a goal" }
         form.stack method="post" action="/goals/aim" {
             select name="kind" aria-label="Kind of goal" {
@@ -233,19 +240,64 @@ pub async fn goals(State(st): State<Shared>) -> Res<Markup> {
 }
 #[derive(Deserialize)]
 pub struct AimForm { kind: String, target: String, name: Option<String>, deadline: Option<String> }
+/// Forgiving target parser: "45:00", "45", "45 min", "1h45", "sub 45", "75,5 kg", "10,000 steps", "70%".
+pub fn parse_target(kind: &str, extra: &str, raw: &str) -> Option<f64> {
+    let t = raw.trim().to_lowercase();
+    let t = t.trim_start_matches("sub").trim_start_matches("under").trim_start_matches('<').trim();
+    if kind == "race" {
+        let km: f64 = extra.parse().unwrap_or(10.0);
+        let (h, rest) = match t.split_once('h') { Some((h, r)) => (h.trim().parse::<f64>().ok()?, r.trim().trim_end_matches("min").trim_end_matches('m').trim()), None => (0.0, t.trim_end_matches("min").trim_end_matches("mins").trim_end_matches("minutes").trim_end_matches('m').trim()) };
+        if t.contains('h') { let m = if rest.is_empty() { 0.0 } else { rest.parse::<f64>().ok()? }; return Some(h * 3600.0 + m * 60.0).filter(|x| *x > 0.0); }
+        if rest.contains(':') {
+            let parts: Vec<&str> = rest.split(':').collect();
+            // "1:45" for a half or full marathon means 1 h 45 min, otherwise minutes:seconds
+            if parts.len() == 2 && km >= 21.0 && parts[0].parse::<f64>().ok()? < 6.0 { return Some(parts[0].parse::<f64>().ok()? * 3600.0 + parts[1].parse::<f64>().ok()? * 60.0); }
+            return parse_time(rest);
+        }
+        return rest.replace(',', ".").parse::<f64>().ok().filter(|m| *m > 0.0).map(|m| m * 60.0);
+    }
+    let mut n: String = t.chars().filter(|c| c.is_ascii_digit() || *c == '.' || *c == ',').collect();
+    // "10,000" / "10.000" = ten thousand; "75,5" = 75.5
+    let seps = n.matches(|c| c == ',' || c == '.').count();
+    if seps >= 1 && n.rsplit(|c| c == ',' || c == '.').next().map_or(false, |l| l.len() == 3) && kind != "weight" { n.retain(|c| c.is_ascii_digit()); }
+    n.replace(',', ".").parse::<f64>().ok().filter(|v| v.is_finite() && *v > 0.0)
+}
+
 pub async fn aim_add(State(st): State<Shared>, Form(f): Form<AimForm>) -> Res<Redirect> {
     let (kind, extra) = f.kind.split_once(':').unwrap_or((&f.kind, ""));
-    let target = if kind == "race" { parse_time(&f.target) } else { f.target.trim().replace(',', ".").parse().ok() };
-    let Some(target) = target else { return Ok(Redirect::to("/goals")) };
+    let target = parse_target(kind, extra, &f.target);
+    let Some(target) = target.filter(|t: &f64| t.is_finite() && *t > 0.0) else {
+        let hint = if kind == "race" { "a time like 45:00 (minutes:seconds) or 1:45:00" } else { "a number" };
+        return Ok(Redirect::to(&format!("/goals?err={}", urlenc(&format!("That target isn't valid. Use {hint}.")))));
+    };
     let name = f.name.as_deref().map(|n| clean(n, 60)).filter(|n| !n.is_empty()).unwrap_or_else(|| match kind {
         "race" => format!("{} km in {}", extra, ins::fmt_time(target)),
-        "weight" => format!("Weight under {target:.0} kg"),
+        "weight" => format!("Weight under {} kg", if target.fract() == 0.0 { format!("{target:.0}") } else { format!("{target:.1}") }),
         "daily" => format!("{target:.0} steps a day"),
         _ => format!("{target:.0}% in zone 2"),
     });
     let deadline = f.deadline.as_deref().and_then(parse_date).map(|d| d.to_string()).unwrap_or_default();
-    st.db.aim_add(&name, kind, target, extra, &deadline).await?;
-    Ok(Redirect::to("/goals"))
+    if let Err(e) = st.db.aim_add(&name, kind, target, extra, &deadline).await {
+        return Ok(Redirect::to(&format!("/goals?err={}", urlenc(&format!("Could not save the goal: {e}")))));
+    }
+    Ok(Redirect::to(&format!("/goals?ok={}", urlenc(&format!("Added: {name}. You can add more.")))))
+}
+fn urlenc(s: &str) -> String {
+    s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+}
+/// Ask the coach which of the goals to work on first (uses all goals, readiness, load and open events).
+pub async fn goals_prioritise(State(st): State<Shared>) -> Res<Redirect> {
+    if st.llm().is_none() {
+        return Ok(Redirect::to(&format!("/goals?err={}", urlenc("Connect an AI first (Settings > AI and Garmin)."))));
+    }
+    let id = st.db.session_new("Which goal first?", false).await?;
+    let q = "I have several goals. Fetch them with get_aims (and get_goals), plus my recent training, readiness and any open events. \
+             Tell me which goal to target first and why, which can run in parallel, which conflict, and what the first four weeks should look like. Be concrete and short.";
+    if let Err(e) = coach::ask_in(&st, q, Some(id)).await {
+        st.db.session_log(id, "user", q).await.ok();
+        st.db.session_log(id, "assistant", &format!("⚠ {e:#}")).await?;
+    }
+    Ok(Redirect::to(&format!("/session/{id}")))
 }
 pub async fn aim_done(State(st): State<Shared>, Path(id): Path<i64>) -> Res<Redirect> {
     st.db.aim_done(id).await?;
@@ -620,4 +672,26 @@ fn enc_query(t: &str) -> String {
 mod enc_tests {
     #[test]
     fn query_encoding() { assert_eq!(super::enc_query("Squat & lift"), "Squat%20%26%20lift"); }
+}
+
+#[cfg(test)]
+mod target_tests {
+    use super::parse_target as p;
+    #[test]
+    fn forgiving_targets() {
+        assert_eq!(p("race", "10", "45:00"), Some(2700.0));
+        assert_eq!(p("race", "10", "45"), Some(2700.0));
+        assert_eq!(p("race", "10", "sub 45"), Some(2700.0));
+        assert_eq!(p("race", "10", "45 min"), Some(2700.0));
+        assert_eq!(p("race", "21.1", "1:45"), Some(6300.0));
+        assert_eq!(p("race", "21.1", "1h45"), Some(6300.0));
+        assert_eq!(p("race", "5", "22:30"), Some(1350.0));
+        assert_eq!(p("race", "42.2", "3:59:30"), Some(14370.0));
+        assert_eq!(p("weight", "", "75,5 kg"), Some(75.5));
+        assert_eq!(p("daily", "steps", "10,000"), Some(10000.0));
+        assert_eq!(p("daily", "steps", "10000 steps"), Some(10000.0));
+        assert_eq!(p("zone2", "", "70%"), Some(70.0));
+        assert_eq!(p("weight", "", "abc"), None);
+        assert_eq!(p("race", "5", "fast"), None);
+    }
 }
