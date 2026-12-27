@@ -171,15 +171,15 @@ pub async fn activity(State(st): State<Shared>, Query(q): Query<ActQ>) -> Res<Ma
             div.scroller.rev role="list" {
                 @for (d, v) in &cols {
                     a role="listitem" class=(if *d == sel { "col on" } else { "col" }) href=(format!("/activity?m={}&w={}", if minutes { "min" } else { "km" }, d))
-                        aria-label=(format!("Week of {}, {:.0} {}", d.format("%-d %b"), v, unit)) {
+                        aria-label=(format!("Week {:02}, from {}, {:.0} {}", d.iso_week().week(), d.format("%-d %b"), v, unit)) {
                         i style=(format!("height:{}px;animation-delay:{}ms", ((v / mx) * 130.0).max(2.0) as i64, 0)) {}
-                        (d.format("%-d %b").to_string())
+                        (format!("W{:02}", d.iso_week().week()))
                     }
                 }
             }
         }
         @let total = weeks.get(&sel).map(|x| x.0).unwrap_or(0.0);
-        p.sub { "Week of " (sel.format("%-d %b").to_string()) }
+        p.sub { "Week " (format!("{:02}", sel.iso_week().week())) " · " (sel.format("%-d %b").to_string()) " – " ((sel + Duration::days(6)).format("%-d %b").to_string()) }
         div.big { (format!("{:.1}", total)) " " (unit) }
         h2 { "Activities" }
         @if in_week.is_empty() { p.muted { "Nothing recorded this week." } }
