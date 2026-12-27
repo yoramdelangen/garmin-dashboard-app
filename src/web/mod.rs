@@ -83,6 +83,7 @@ pub fn router(st: Shared) -> Router {
         .route("/session/new", post(pages2::session_new))
         .route("/session/{id}", get(pages2::session))
         .route("/session/{id}/ask", post(pages2::session_ask))
+        .route("/session/{id}/send", post(pages2::session_send))
         .route("/mcp", post(pages2::mcp))
         .route("/plans", get(plans_page))
         .route("/plans/generate", post(plans_generate))

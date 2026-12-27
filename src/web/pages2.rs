@@ -551,20 +551,56 @@ pub async fn sessions(State(st): State<Shared>, Query(q): Query<BgQ>) -> Res<Mar
         p.muted { "Every prompt and answer is kept. Automatic sessions (like the ones that write your summaries) stay hidden unless you ask to see them." }
     }))
 }
+/// The message list of a chat: bubbles, then the coach's pending proposals as inline cards (approve/decline right there).
+async fn chat_block(st: &Shared, id: i64) -> anyhow::Result<Markup> {
+    let msgs = st.db.session_msgs(id, 200).await?;
+    let recs = st.db.recs(Some("pending"), 5).await?;
+    Ok(html! {
+        div #msgs aria-live="polite" {
+            @for m in &msgs { @if s(m, "role") == "assistant" { div class="bubble assistant md" { (super::md::render(s(m, "content"))) } } @else { div class=(format!("bubble {}", s(m, "role"))) { (s(m, "content")) } } }
+            @for r in &recs {
+                div.bubble.assistant.proposal {
+                    span.pill.warn { "Waiting for your approval" }
+                    b { (s(r, "title")) }
+                    @if !s(r, "detail").is_empty() { div.muted { (s(r, "detail")) } }
+                    div.row style="margin-top:8px" {
+                        form method="post" action=(format!("/recommendation/{}/approve", r["id"])) { button.btn.sm { "Approve" } }
+                        form method="post" action=(format!("/recommendation/{}/decline", r["id"])) { button.chip { "Decline" } }
+                        a.chip href=(format!("/recommendation/{}", r["id"])) { "Details" }
+                    }
+                }
+            }
+        }
+    })
+}
 pub async fn session(State(st): State<Shared>, Path(id): Path<i64>) -> Res<Markup> {
     let Some(sess) = st.db.session_get(id).await? else { return Ok(layout("Chat", "coach", html! { (header("Not found", "", Some("/sessions"))) })) };
-    let msgs = st.db.session_msgs(id, 200).await?;
+    let empty = st.db.session_msgs(id, 1).await?.is_empty();
     let ai = st.llm().is_some();
+    let block = chat_block(&st, id).await?;
     Ok(layout("Coach", "coach", html! {
         div.top { div { p.sub { "Coach" } h1 { (s(&sess, "title")) } } a.btn.ghost href="/sessions" { "Sessions" } }
-        @if !ai { div.card.note { "The coach needs an AI key. " a href="/setup" { "Add one" } " (optional). Everything else works without it." } }
-        @if msgs.is_empty() && ai { div.card.tint { "Ask about last night, today's workout, your goals or an injury. The coach checks your data first, and only recommends changes: you approve them." } }
-        @for m in &msgs { div class=(format!("bubble {}", s(m, "role"))) { (s(m, "content")) } }
-        form.chatform method="post" action=(format!("/session/{id}/ask")) {
-            input name="q" placeholder="Ask your coach" required autocomplete="off" aria-label="Message" disabled[!ai];
+        @if !ai { div.card.note { "The coach needs an AI. " a href="/setup" { "Connect one" } " (optional). Everything else works without it." } }
+        @if empty && ai { div.card.tint { "Ask about last night, today's workout, your goals or an injury. The coach checks your data first, and only recommends changes: you approve them." } }
+        (block)
+        form.chatform data-chat method="post" action=(format!("/session/{id}/ask")) data-on:submit=(format!("@post('/session/{id}/send', {{contentType: 'form'}})")) {
+            input name="q" placeholder="Message your coach" required autocomplete="off" aria-label="Message" disabled[!ai];
             button.btn disabled[!ai] aria-label="Send" { "Send" }
         }
     }))
+}
+/// Chat send without a page reload: returns the refreshed message list (the page shows a typing bubble meanwhile).
+pub async fn session_send(State(st): State<Shared>, Path(id): Path<i64>, Form(f): Form<Ask>) -> Res<Markup> {
+    let q = f.q.trim().chars().take(2000).collect::<String>();
+    if !q.is_empty() && st.db.session_get(id).await?.is_some() {
+        let first = st.db.session_msgs(id, 1).await?.is_empty();
+        if first { st.db.session_rename(id, &clean(&q, 50)).await?; }
+        if let Err(e) = coach::ask_in(&st, &q, Some(id)).await {
+            st.db.session_log(id, "user", &q).await.ok();
+            st.db.session_log(id, "assistant", &format!("⚠ {e:#}")).await?;
+        }
+    }
+    Ok(chat_block(&st, id).await?)
 }
 #[derive(Deserialize)]
 pub struct Ask { q: String }

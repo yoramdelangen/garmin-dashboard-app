@@ -36,6 +36,7 @@ pub(crate) fn layout(title: &str, active: &str, body: Markup) -> Markup {
                 script src="/static/theme.js" defer {}
                 script type="module" src="/static/datastar.js" {}
                 script src="/static/busy.js" defer {}
+                script src="/static/chat.js" defer {}
                 title { (title) " · Coach" }
             }
             body {
