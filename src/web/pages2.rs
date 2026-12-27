@@ -442,16 +442,28 @@ pub struct EvQ { all: Option<String> }
 pub async fn event_new() -> Res<Markup> {
     Ok(layout("New event", "more", html! {
         (header("New event", "Life events", Some("/events")))
-        form.stack method="post" action="/events" {
-            select name="kind" aria-label="Kind" { option value="injury" { "Injury" } option value="baby" { "Baby" } option value="puppy" { "Puppy" } option value="shifts" { "Night shifts" } option value="other" { "Other" } }
-            input name="title" placeholder="Name, e.g. Left calf" required maxlength="60";
-            div.row { input name="body_part" placeholder="Body part (injuries)"; select name="severity" aria-label="Severity (injuries)" { option value="1" { "Mild" } option value="2" { "Moderate" } option value="3" { "Severe" } } }
+        form.stack method="post" action="/events" data-signals="{kind: 'injury', impact: 'infer'}" {
+            label.f { "What happened?"
+                select name="kind" aria-label="Kind" data-bind:kind { option value="injury" { "Injury" } option value="baby" { "Baby" } option value="puppy" { "Puppy" } option value="shifts" { "Night shifts" } option value="other" { "Other" } }
+            }
+            label.f { "Name"
+                input name="title" required maxlength="60" data-attr:placeholder="$kind == 'injury' ? 'e.g. Left calf' : $kind == 'baby' ? 'e.g. Newborn at home' : $kind == 'puppy' ? 'e.g. New puppy' : $kind == 'shifts' ? 'e.g. Night shifts in January' : 'e.g. Work trip'" placeholder="e.g. Left calf";
+            }
+            div.row data-show="$kind == 'injury'" {
+                label.f { "Body part" input name="body_part" placeholder="e.g. calf, knee" maxlength="40"; }
+                label.f { "How bad" select name="severity" aria-label="Severity" { option value="1" { "Mild" } option value="2" { "Moderate" } option value="3" { "Severe" } } }
+            }
             div.row { label.f { "Start" input type="date" name="start" value=(today().to_string()); } label.f { "End (optional)" input type="date" name="end"; } }
             p.muted { "Leave the end empty to keep it open until you close it." }
             h2 { "Impact on training" }
-            div.row { label.f { input type="radio" name="impact" value="infer" checked; " Let the coach suggest" } label.f { input type="radio" name="impact" value="manual"; " I set it" } }
-            @for (n, l) in [("sleep", "Sleep"), ("energy", "Energy"), ("time", "Time available")] {
-                label.f { (l) " (used when you set it yourself)" select name=(format!("impact_{n}")) { @for v in 0..=3 { option value=(v) { (level(v)) } } } }
+            div.seg {
+                label.segopt { input type="radio" name="impact" value="infer" checked data-bind:impact; span { "Let the coach suggest" } }
+                label.segopt { input type="radio" name="impact" value="manual" data-bind:impact; span { "I set it" } }
+            }
+            div.stack data-show="$impact == 'manual'" {
+                @for (n, l) in [("sleep", "Effect on sleep"), ("energy", "Effect on energy"), ("time", "Less time to train")] {
+                    label.f { (l) select name=(format!("impact_{n}")) { @for v in 0..=3 { option value=(v) { (level(v)) } } } }
+                }
             }
             button.btn.full { "Save event" }
         }

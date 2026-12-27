@@ -183,3 +183,11 @@ h2{font-size:1.05rem;margin:1.2rem 0 .5rem}
 .prov:has(input:checked){border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
 .prov b{display:block}
 .devcode{font:700 1.8rem/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.12em;text-align:center;padding:14px;border:1.5px dashed var(--acc);border-radius:14px;margin:8px 0;user-select:all}
+
+/* small choice buttons (radio groups) */
+.seg{display:flex;gap:8px;margin:4px 0 8px}
+.segopt{flex:1;position:relative;display:flex;align-items:center;justify-content:center;text-align:center;min-height:44px;padding:6px 12px;border:1.5px solid var(--line);border-radius:14px;cursor:pointer;background:var(--card)}
+.segopt input{position:absolute;opacity:0;pointer-events:none;width:1px;min-height:0}
+.segopt:has(input:checked){border-color:var(--acc);box-shadow:0 0 0 1px var(--acc);font-weight:600}
+input[type=radio]{width:auto;min-height:0}
+
