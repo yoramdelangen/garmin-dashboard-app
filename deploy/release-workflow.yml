@@ -4,9 +4,13 @@ name: Release
 #
 #  1. GitHub release: create a release in the GitHub UI with a tag vX.Y.Z (target: main) and publish it.
 #  2. Manual: Actions > Release > Run workflow, enter the production version (X.Y.Z, no "v").
-#     The workflow creates the tag and the GitHub release for you.
+#     - tag vX.Y.Z already exists: the image is built from that tag as it is (nothing is bumped, committed or retagged).
+#       Use this to publish an image for a version that was released earlier.
+#     - tag does not exist: the version is bumped on the current main commit, the tag is created and a GitHub release is
+#       created with notes generated from the previous version.
+#     The "Run workflow" form (with the version box) only appears once this file is on the default branch.
 #
-# In both cases the workflow bumps `version` in Cargo.toml (and Cargo.lock), commits that to main,
+# For a new version the workflow bumps `version` in Cargo.toml (and Cargo.lock), commits that to main,
 # runs the tests, builds linux/amd64 (ARM64 is skipped for now) and publishes ghcr.io/<owner>/<repo>
 # as :X.Y.Z, :X.Y, :X (not for 0.x) and :latest.
 # Commits made with GITHUB_TOKEN do not trigger other workflows, so there is no loop.
@@ -36,9 +40,10 @@ jobs:
       contents: write
     outputs:
       version: ${{ steps.v.outputs.version }}
-      tag: ${{ steps.v.outputs.tag }}
-      sha: ${{ steps.bump.outputs.sha }}
+      tag: ${{ steps.exist.outputs.tag }}
+      sha: ${{ steps.exist.outputs.sha || steps.bump.outputs.sha }}
       create_release: ${{ steps.v.outputs.create_release }}
+      existing: ${{ steps.exist.outputs.existing }}
     steps:
       - name: Work out the version
         id: v
@@ -52,7 +57,7 @@ jobs:
             echo "::error::'$raw' is not a production version like 1.2.3"; exit 1
           fi
           echo "version=$raw" >> "$GITHUB_OUTPUT"
-          echo "tag=v$raw" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG_NAME:-v$raw}" >> "$GITHUB_OUTPUT"
           echo "create_release=$create" >> "$GITHUB_OUTPUT"
 
       # Manual run: start from the tip of main. Release: start from the commit the tag points at.
@@ -62,15 +67,32 @@ jobs:
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
 
-      - name: Refuse a version that already exists
-        if: github.event_name == 'workflow_dispatch'
+      - name: Does the tag already exist? (X.Y.Z and vX.Y.Z both count)
+        id: exist
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+          TAG: ${{ steps.v.outputs.tag }}
         run: |
-          if git ls-remote --exit-code --tags origin "refs/tags/${{ steps.v.outputs.tag }}" >/dev/null; then
-            echo "::error::tag ${{ steps.v.outputs.tag }} already exists"; exit 1
+          found=""
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            for t in "$VERSION" "v$VERSION"; do
+              if git rev-parse -q --verify "refs/tags/$t" >/dev/null; then found="$t"; break; fi
+            done
+          fi
+          if [ -n "$found" ]; then
+            echo "existing=true" >> "$GITHUB_OUTPUT"
+            echo "tag=$found" >> "$GITHUB_OUTPUT"
+            git checkout -q "$found"
+            echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+            echo "Tag $found exists: building that commit as it is."
+          else
+            echo "existing=false" >> "$GITHUB_OUTPUT"
+            echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Bump Cargo.toml and Cargo.lock, commit
         id: bump
+        if: steps.exist.outputs.existing != 'true'
         env:
           VERSION: ${{ steps.v.outputs.version }}
         run: |
@@ -85,6 +107,7 @@ jobs:
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Push the bump to main
+        if: steps.exist.outputs.existing != 'true'
         env:
           SHA: ${{ steps.bump.outputs.sha }}
         run: |
@@ -98,8 +121,9 @@ jobs:
           fi
 
       - name: Point the tag at the commit that gets built
+        if: steps.exist.outputs.existing != 'true'
         env:
-          TAG: ${{ steps.v.outputs.tag }}
+          TAG: ${{ steps.exist.outputs.tag }}
           SHA: ${{ steps.bump.outputs.sha }}
         run: |
           git tag -f "$TAG" "$SHA"
@@ -115,6 +139,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Cargo.toml must say the release version
+        if: needs.prepare.outputs.existing != 'true'
         run: |
           have="$(cargo metadata --no-deps --format-version 1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["packages"][0]["version"])')"
           [ "$have" = "${{ needs.prepare.outputs.version }}" ] || { echo "::error::Cargo.toml says $have"; exit 1; }
@@ -139,12 +164,16 @@ jobs:
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           major="${VERSION%%.*}"; minor="${VERSION#*.}"; minor="${minor%%.*}"
+          # :latest, :X.Y and :X only move when this is the newest version, so an old version never replaces them
+          newest="$(git ls-remote --tags --refs "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" 'v*' | sed -E 's#.*refs/tags/v?##' | sort -V | tail -1)"
           {
             echo "list<<EOT"
             echo "${IMAGE}:${VERSION}"
-            echo "${IMAGE}:${major}.${minor}"
-            echo "${IMAGE}:latest"
-            [ "$major" != "0" ] && echo "${IMAGE}:${major}"
+            if [ "$newest" = "$VERSION" ] || [ -z "$newest" ]; then
+              echo "${IMAGE}:${major}.${minor}"
+              echo "${IMAGE}:latest"
+              [ "$major" != "0" ] && echo "${IMAGE}:${major}"
+            fi
             echo "EOT"
           } >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@v4
@@ -169,12 +198,12 @@ jobs:
             CLI_REFRESH=${{ github.run_id }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Create the GitHub release (manual runs only)
+      - name: Create the GitHub release if there is none (manual runs only)
         if: needs.prepare.outputs.create_release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.prepare.outputs.tag }}
-        run: gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "$TAG"
+        run: gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "$TAG"
       - name: Fill in the release notes with all changes since the last release (GitHub release with an empty description)
         if: github.event_name == 'release' && github.event.release.body == ''
         env:
