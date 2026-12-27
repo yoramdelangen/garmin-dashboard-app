@@ -191,3 +191,17 @@ h2{font-size:1.05rem;margin:1.2rem 0 .5rem}
 .segopt:has(input:checked){border-color:var(--acc);box-shadow:0 0 0 1px var(--acc);font-weight:600}
 input[type=radio]{width:auto;min-height:0}
 
+/* markdown inside the coach's bubbles */
+.bubble{overflow-wrap:anywhere}
+.bubble.md{white-space:normal}
+.bubble.md>*:first-child{margin-top:0}.bubble.md>*:last-child{margin-bottom:0}
+.bubble.md p{margin:.45em 0}
+.bubble.md h1,.bubble.md h2,.bubble.md h3,.bubble.md h4{font-size:1rem;margin:.8em 0 .3em;line-height:1.25}
+.bubble.md ul,.bubble.md ol{margin:.4em 0;padding-left:1.3em}.bubble.md li{margin:.15em 0}
+.bubble.md code{font:.85em ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--track);padding:.1em .35em;border-radius:6px}
+.bubble.md pre{background:var(--track);padding:10px 12px;border-radius:12px;overflow-x:auto;margin:.5em 0}.bubble.md pre code{background:none;padding:0}
+.bubble.md table{border-collapse:collapse;display:block;overflow-x:auto;margin:.5em 0;font-size:.9rem}
+.bubble.md th,.bubble.md td{border:1px solid var(--line);padding:4px 8px;text-align:left}
+.bubble.md blockquote{margin:.5em 0;padding-left:10px;border-left:3px solid var(--line);color:var(--mut)}
+.bubble.md a{color:var(--acc)}
+.bubble.md hr{border:0;border-top:1px solid var(--line);margin:.8em 0}

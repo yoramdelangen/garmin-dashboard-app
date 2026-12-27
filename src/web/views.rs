@@ -177,14 +177,14 @@ pub fn summary(days: i64, daily: &[Value], acts: &[Value]) -> Markup {
 }
 
 pub fn bubble(role: &str, text: &str) -> Markup {
-    html! { div class=(format!("bubble {role}")) { (text) } }
+    html! { @if role == "assistant" { div class="bubble assistant md" { (super::md::render(text)) } } @else { div class=(format!("bubble {role}")) { (text) } } }
 }
 
 
 pub fn plans_fragment(summary: &str, plans: &[Value]) -> Markup {
     html! {
         div #plans {
-            @if !summary.is_empty() { div.bubble assistant { (summary) } }
+            @if !summary.is_empty() { div class="bubble assistant md" { (super::md::render(&summary)) } }
             @for p in plans {
                 details.card {
                     summary { b { (p["title"].as_str().unwrap_or("Plan")) } span.muted { " · " (p["weeks"]) " wks" } }
