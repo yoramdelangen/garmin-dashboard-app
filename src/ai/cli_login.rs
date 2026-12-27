@@ -69,7 +69,7 @@ struct Active {
     snap: Snapshot,
     stdin: Option<ChildStdin>,
     started: Instant,
-    task: tokio::task::JoinHandle<()>,
+    task: Option<tokio::task::JoinHandle<()>>,
 }
 
 #[derive(Default, Clone)]
@@ -128,7 +128,7 @@ impl Login {
         let mut g = self.0.lock().unwrap();
         if let Some(a) = g.as_mut() {
             if a.started.elapsed() > MAX_LOGIN && matches!(a.snap.phase, Phase::Starting | Phase::Waiting) {
-                a.task.abort();
+                if let Some(t) = &a.task { t.abort(); }
                 a.stdin = None;
                 a.snap.phase = Phase::Failed;
                 a.snap.error = Some("Sign-in took too long. Start again.".into());
@@ -139,7 +139,7 @@ impl Login {
 
     pub fn clear(&self) {
         if let Some(a) = self.0.lock().unwrap().take() {
-            a.task.abort(); // kill_on_drop ends the tool
+            if let Some(t) = a.task { t.abort(); } // kill_on_drop ends the tool
         }
     }
 
@@ -162,6 +162,13 @@ impl Login {
         let mut child = cmd.spawn().map_err(|e| anyhow::anyhow!("cannot start sign-in ('script' missing?): {e}"))?;
         let stdin = child.stdin.take();
         let mut out = child.stdout.take().ok_or_else(|| anyhow::anyhow!("no output"))?;
+        // Register the sign-in before the reader task starts, so the first output can never be missed.
+        *self.0.lock().unwrap() = Some(Active {
+            snap: Snapshot { kind, phase: Phase::Starting, url: None, device_code: None, error: None },
+            stdin,
+            started: Instant::now(),
+            task: None,
+        });
         let me = self.clone();
         let path_owned = path.to_string();
         let task = tokio::spawn(async move {
@@ -200,12 +207,8 @@ impl Login {
                 }
             }
         });
-        *self.0.lock().unwrap() = Some(Active {
-            snap: Snapshot { kind, phase: Phase::Starting, url: None, device_code: None, error: None },
-            stdin,
-            started: Instant::now(),
-            task,
-        });
+        if let Some(a) = self.0.lock().unwrap().as_mut() { a.task = Some(task); }
+
         Ok(())
     }
 
@@ -281,7 +284,7 @@ mod tests {
 
     #[tokio::test]
     async fn claude_style_login_url_then_pasted_code() {
-        let d = std::env::temp_dir().join(format!("gc-login-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("gc-login-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         std::fs::create_dir_all(&d).unwrap();
         let flag = d.join("signed");
         let script = format!("#!/bin/sh\ncase \"$1 $2\" in\n 'auth status') [ -f {f} ] && exit 0 || exit 1;;\n 'auth login') echo 'Open https://example.com/oauth/start?x=1 to sign in'; printf 'Paste code here: '; read code; [ \"$code\" = 'good#code' ] && touch {f} && exit 0; exit 1;;\nesac\nif [ \"$1\" = --version ]; then echo '9.9.9 (fake)'; fi\n", f = flag.display());
@@ -303,7 +306,7 @@ mod tests {
 
     #[tokio::test]
     async fn codex_style_device_login_finishes_by_itself_and_failure_is_reported() {
-        let d = std::env::temp_dir().join(format!("gc-login2-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("gc-login2-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         std::fs::create_dir_all(&d).unwrap();
         let flag = d.join("signed");
         let ok = format!("#!/bin/sh\nif [ \"$1\" = login ] && [ \"$2\" = status ]; then [ -f {f} ] && exit 0 || exit 1; fi\nif [ \"$1\" = login ]; then echo 'Open https://auth.example.com/device and enter'; echo '  WXYZ-98765'; sleep 1; touch {f}; exit 0; fi\n[ \"$1\" = --version ] && echo 'codex-cli 1.0'\n", f = flag.display());
