@@ -1,4 +1,5 @@
 name: Release
+run-name: Release ${{ inputs.version || github.event.release.tag_name }}
 
 # Nothing is built on ordinary pushes or pull requests. An image is built only when you release, in one of two ways:
 #
