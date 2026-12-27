@@ -1,6 +1,6 @@
 # Garmin Coach
 
-Personal Garmin dashboard + AI coach. Rust (axum) · HTMX · maud · SQLite · Claude/ChatGPT (optional).
+Personal Garmin dashboard + AI coach. Rust (axum) · Datastar · maud · SQLite · Claude/ChatGPT (optional).
 One binary, one database file, no server to run, no `.env` needed.
 
 ## Run it
@@ -51,7 +51,7 @@ Optional env vars (all listed, commented out, in `.env.example`) win over the wi
 
 ## Layout
 - `src/garmin` client + sync + tolerant field extraction
-- `src/db` SQLite layer; `migrations/001_schema.sql`
+- `src/db` SQLite layer; `migrations/` (001 schema, 002 features, 003 push)
 - `src/vault.rs` + `src/secrets.rs` encryption of stored secrets
 - `src/ai` provider adapter (anthropic | openai) with tool calling + live model listing
 - `src/coach` agent: system prompt + memory + tools (metrics, activities, goals, readiness, predict, plan, remember, recall)
