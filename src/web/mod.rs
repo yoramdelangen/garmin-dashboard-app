@@ -1,4 +1,5 @@
 mod md;
+mod organise;
 mod pages;
 mod pages2;
 mod running;
@@ -83,7 +84,15 @@ pub fn router(st: Shared) -> Router {
         .route("/checkin", post(today::checkin_post))
         .route("/ask", post(today::ask_post))
         .route("/sleep/log", post(today::sleep_log))
-        .route("/sessions", get(pages2::sessions))
+        .route("/sessions", get(organise::sessions))
+        .route("/session/start", post(organise::session_start))
+        .route("/session/{id}/rename", post(organise::session_rename))
+        .route("/session/{id}/pin", post(organise::session_pin))
+        .route("/session/{id}/tag", post(organise::session_tag_add))
+        .route("/session/{id}/untag", post(organise::session_tag_remove))
+        .route("/tags", get(organise::tags_page).post(organise::tag_create))
+        .route("/tags/{id}", post(organise::tag_update))
+        .route("/tags/{id}/delete", post(organise::tag_delete))
         .route("/session/new", post(pages2::session_new))
         .route("/session/{id}", get(pages2::session))
         .route("/session/{id}/ask", post(pages2::session_ask))

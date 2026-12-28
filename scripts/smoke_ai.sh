@@ -36,6 +36,22 @@ curl -s $A $B/session/2 | grep -q 'class="bubble user"' && echo "ok   your messa
 curl -s -N --max-time 2 $A -H 'Datastar-Request: true' $B/session/2/events | grep -q "event: datastar-patch-elements" && echo "ok   event stream sends the chat" || { echo "FAIL event stream"; fail=1; }
 curl -s $A $B/session/2 | grep -q 'data-init="@get(' && echo "ok   page subscribes to the stream" || { echo "FAIL no subscription"; fail=1; }
 curl -s $A $B/session/2 | grep -q '<textarea class="chatinput"' && echo "ok   message box is a textarea" || { echo "FAIL textarea"; fail=1; }
+# names, pins and tags (several per chat) with context for the coach
+code $A -X POST $B/session/start -d 'title=Marathon+plan' >/dev/null
+curl -s $A $B/sessions | grep -q "Marathon plan" && echo "ok   a new chat can be named" || { echo "FAIL named chat"; fail=1; }
+check "tag with context created" 303 "$(code $A -X POST $B/tags -d 'name=Marathon&color=blue&context=Goal+sub+3%3A30')"
+check "second tag created" 303 "$(code $A -X POST $B/tags -d 'name=Left+calf&color=orange&context=Strained+on+12+Dec')"
+check "duplicate tag name refused (flash)" 303 "$(code $A -X POST $B/tags -d 'name=marathon&color=blue&context=')"
+curl -s $A $B/tags | grep -q "Goal: sub 3:30" && echo "ok   tag context is stored" || { echo "FAIL tag context"; fail=1; }
+CH=$(curl -s $A $B/sessions | grep -oE '/session/[0-9]+' | head -1 | cut -d/ -f3)
+code $A -X POST $B/session/$CH/tag -d 'tag_id=1' >/dev/null; code $A -X POST $B/session/$CH/tag -d 'tag_id=2' >/dev/null
+curl -s $A $B/session/$CH | grep -o 'tagp c-[a-z]*' | sort -u | wc -l | grep -q 2 && echo "ok   a chat can carry two tags" || { echo "FAIL two tags"; fail=1; }
+check "pin" 303 "$(code $A -X POST $B/session/$CH/pin -d 'next=/sessions')"
+curl -s $A $B/sessions | grep -o 'aria-pressed="true"' | head -1 | grep -q true && echo "ok   chat is pinned" || { echo "FAIL pin"; fail=1; }
+check "pin ignores unsafe redirect" 303 "$(code $A -X POST $B/session/$CH/pin -d 'next=//evil.example')"
+curl -s -D - -o /dev/null $A -X POST $B/session/$CH/pin -d 'next=//evil.example' | grep -qi "location: /sessions" && echo "ok   unsafe next replaced" || { echo "FAIL open redirect"; fail=1; }
+check "rename" 303 "$(code $A -X POST $B/session/$CH/rename -d 'title=Spring+marathon')"
+curl -s $A "$B/sessions?tag=1" | grep -q "Spring marathon" && echo "ok   tag filter finds the chat" || { echo "FAIL tag filter"; fail=1; }
 # sessions: the automatic summaries session is stored but hidden
 curl -s $A $B/sessions > "$DIR/out.html"; grep -q "Summaries" "$DIR/out.html" && { echo "FAIL background session listed"; fail=1; } || echo "ok   background session hidden"
 curl -s $A "$B/sessions?bg=1" > "$DIR/out.html"; has "background session shown on request" "Summaries"

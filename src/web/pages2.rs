@@ -13,7 +13,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 const DAYS: [&str; 8] = ["", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-fn clean(t: &str, max: usize) -> String {
+pub(super) fn clean(t: &str, max: usize) -> String {
     t.trim().chars().filter(|c| !c.is_control()).take(max).collect()
 }
 fn int(t: &str, d: i64) -> i64 {
@@ -282,7 +282,7 @@ pub async fn aim_add(State(st): State<Shared>, Form(f): Form<AimForm>) -> Res<Re
     }
     Ok(Redirect::to(&format!("/goals?ok={}", urlenc(&format!("Added: {name}. You can add more.")))))
 }
-fn urlenc(s: &str) -> String {
+pub(super) fn urlenc(s: &str) -> String {
     s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
 /// Ask the coach which of the goals to work on first (uses all goals, readiness, load and open events).
@@ -539,18 +539,6 @@ pub async fn session_new(State(st): State<Shared>) -> Res<Redirect> {
     let id = st.db.session_new("New chat", false).await?;
     Ok(Redirect::to(&format!("/session/{id}")))
 }
-#[derive(Deserialize)]
-pub struct BgQ { bg: Option<String> }
-pub async fn sessions(State(st): State<Shared>, Query(q): Query<BgQ>) -> Res<Markup> {
-    let bg = q.bg.is_some();
-    let list = st.db.sessions(bg).await?;
-    Ok(layout("Sessions", "coach", html! {
-        (header("Sessions", "Your chats with the coach", Some("/coach")))
-        div.row style="margin:6px 0" { form method="post" action="/session/new" style="flex:none" { button.btn { "New chat" } } a class=(if bg { "chip on" } else { "chip" }) href=(if bg { "/sessions" } else { "/sessions?bg=1" }) { "Show background sessions" } }
-        @for x in &list { (row(&format!("/session/{}", x["id"]), s(x, "title"), s(x, "created").get(..10).unwrap_or(""), if x["background"].as_i64() == Some(1) { pill("Background", "mute") } else { html!{} })) }
-        p.muted { "Every prompt and answer is kept. Automatic sessions (like the ones that write your summaries) stay hidden unless you ask to see them." }
-    }))
-}
 /// The message list of a chat: bubbles, then the coach's pending proposals as inline cards (approve/decline right there).
 async fn chat_block(st: &Shared, id: i64) -> anyhow::Result<Markup> {
     let msgs = st.db.session_msgs(id, 200).await?;
@@ -577,13 +565,20 @@ async fn chat_block(st: &Shared, id: i64) -> anyhow::Result<Markup> {
         }
     })
 }
-pub async fn session(State(st): State<Shared>, Path(id): Path<i64>) -> Res<Markup> {
+#[derive(Deserialize)]
+pub struct SessQ { tag: Option<i64>, err: Option<String> }
+pub async fn session(State(st): State<Shared>, Path(id): Path<i64>, Query(q): Query<SessQ>) -> Res<Markup> {
     let Some(sess) = st.db.session_get(id).await? else { return Ok(layout("Chat", "coach", html! { (header("Not found", "", Some("/sessions"))) })) };
     let empty = st.db.session_msgs(id, 1).await?.is_empty();
     let ai = st.llm().is_some();
     let block = chat_block(&st, id).await?;
+    let list = super::organise::sess_list(&st, Some(id), q.tag, false, &format!("/session/{id}")).await?;
+    let (pills, tools) = super::organise::session_tools(&st, id, s(&sess, "title"), q.err.as_deref()).await?;
     Ok(layout("Coach", "coach", html! {
-        div.top { div { p.sub { "Coach" } h1 { (s(&sess, "title")) } } a.btn.ghost href="/sessions" { "Sessions" } }
+        aside.sesslist aria-label="Chats" { h2 style="margin-top:0" { "Chats" } (list) }
+        div.top { div { p.sub { "Coach" } h1 { (s(&sess, "title")) } } a.btn.ghost.sesslink href="/sessions" { "Chats" } }
+        (pills)
+        (tools)
         @if !ai { div.card.note { "The coach needs an AI. " a href="/setup" { "Connect one" } " (optional). Everything else works without it." } }
         @if empty && ai { div.card.tint { "Ask about last night, today's workout, your goals or an injury. The coach checks your data first, and only recommends changes: you approve them." } }
         (block)
@@ -602,7 +597,7 @@ pub async fn session_send(State(st): State<Shared>, Path(id): Path<i64>, Form(f)
         let slot = st.chats.slot(id);
         if st.llm().is_some() && slot.start("Thinking…") {
             let first = st.db.session_msgs(id, 1).await?.is_empty();
-            if first { st.db.session_rename(id, &clean(&q, 50)).await?; }
+            if first && st.db.session_get(id).await?.is_some_and(|x| s(&x, "title") == "New chat") { st.db.session_rename(id, &clean(&q, 50)).await?; }
             if let Err(e) = st.db.session_log(id, "user", &q).await { slot.finish(); return Err(e.into()); }
             let st2 = st.clone();
             tokio::spawn(async move {
@@ -641,7 +636,7 @@ pub async fn session_ask(State(st): State<Shared>, Path(id): Path<i64>, Form(f):
     let q = f.q.trim().chars().take(2000).collect::<String>();
     if q.is_empty() || st.db.session_get(id).await?.is_none() { return Ok(Redirect::to("/coach")); }
     let first = st.db.session_msgs(id, 1).await?.is_empty();
-    if first { st.db.session_rename(id, &clean(&q, 50)).await?; }
+    if first && st.db.session_get(id).await?.is_some_and(|x| s(&x, "title") == "New chat") { st.db.session_rename(id, &clean(&q, 50)).await?; }
     if let Err(e) = coach::ask_in(&st, &q, Some(id)).await {
         st.db.session_log(id, "user", &q).await.ok();
         st.db.session_log(id, "assistant", &format!("⚠ {e:#}")).await?;

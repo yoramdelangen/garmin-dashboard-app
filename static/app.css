@@ -272,3 +272,34 @@ details[open]>summary{margin-bottom:10px}
 .logbyhand>summary{cursor:pointer}
 .timerow{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .timerow label{display:block}.timerow input{width:100%;min-height:44px}
+
+/* chats: names, pins, tags */
+.sesslist,.sess-hint{display:none}
+.sesspanel{display:flex;flex-direction:column;gap:6px}
+.newchat{display:flex;gap:8px;margin:0 0 4px}.newchat input{flex:1;min-width:0}
+.sesspanel .chips{display:flex;flex-wrap:wrap;margin:2px 0 6px}
+.sesspanel .label{margin:10px 0 2px}
+.srow{display:flex;align-items:center;gap:4px;border-radius:14px;padding:2px 2px 2px 12px;border:1px solid transparent;background:var(--card)}
+.srow.on{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
+.srow form{margin:0;flex:none}
+.smain{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;padding:10px 0;color:var(--fg);text-decoration:none;min-height:44px;justify-content:center}
+.smain .st{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.smain .sm{font-size:.78rem;color:var(--mut);display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.pinbtn{width:44px;height:44px;border:0;background:transparent;color:var(--mut);border-radius:12px;display:grid;place-items:center;cursor:pointer;padding:0;min-height:0}
+.pinbtn svg{width:20px;height:20px}
+.pinbtn[aria-pressed=true]{color:var(--acc)}
+.tagp{display:inline-block;padding:1px 9px;border-radius:999px;font-size:.74rem;font-weight:600;line-height:1.5;color:var(--c);background:color-mix(in srgb,var(--c) 16%,transparent);border:1px solid color-mix(in srgb,var(--c) 35%,transparent)}
+.c-teal{--c:#14A094}.c-blue{--c:#3B82F6}.c-violet{--c:#8B5CF6}.c-orange{--c:#F97316}.c-rose{--c:#F43F5E}.c-green{--c:#22C55E}.c-gray{--c:#94A3B8}
+.tagrow{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
+.tagline{display:flex;align-items:center;gap:8px;margin:4px 0}.tagline form{margin:0 0 0 auto}
+details.tools{padding:10px 14px;margin:0 0 10px}details.tools summary{cursor:pointer;font-weight:600;min-height:32px;display:flex;align-items:center}
+details.tools>*+*{margin-top:10px}
+details.tagcard{padding:10px 14px;margin:10px 0}details.tagcard summary{cursor:pointer;min-height:36px;display:flex;align-items:center;gap:8px}
+details.tagcard>*+*{margin-top:10px}
+@media (min-width:1100px){
+  body:has(.sesslist){padding-left:532px}
+  main:has(.sesslist){animation:none} /* a running animation would make main the containing block of the fixed sidebar */
+  .sesslist{display:block;position:fixed;left:232px;top:0;bottom:0;width:300px;overflow-y:auto;padding:24px 16px;border-right:1px solid var(--line);background:var(--bg);z-index:5}
+  .sess-mobile,.sesslink{display:none}
+  .sess-hint{display:block}
+}

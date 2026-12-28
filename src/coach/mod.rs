@@ -144,6 +144,34 @@ pub async fn ask_stream(st: &std::sync::Arc<AppState>, session: i64, progress: &
     ask_inner(st, "", Some(session), false, progress).await
 }
 
+/// The athlete's own notes for the tags on this chat (a chat can have several; the notes are combined).
+async fn session_context(st: &std::sync::Arc<AppState>, session: i64) -> String {
+    context_text(&st.db.session_tags(session).await.unwrap_or_default())
+}
+
+fn context_text(tags: &[Value]) -> String {
+    if tags.is_empty() {
+        return String::new();
+    }
+    let names: Vec<&str> = tags.iter().filter_map(|t| t["name"].as_str()).collect();
+    let mut out = format!(
+        "\n\nCHAT CONTEXT: this chat is tagged {}. The notes below were written by the athlete for these tags; treat them as background for this chat. \
+         When notes from different tags conflict, say so and ask which one applies instead of guessing.\n",
+        names.join(", ")
+    );
+    let mut left = 4000usize;
+    for t in tags {
+        let ctx = t["context"].as_str().unwrap_or("").trim();
+        if ctx.is_empty() || left == 0 {
+            continue;
+        }
+        let take: String = ctx.chars().take(1500.min(left)).collect();
+        left -= take.chars().count();
+        out.push_str(&format!("[{}] {}\n", t["name"].as_str().unwrap_or(""), take));
+    }
+    out
+}
+
 /// "get_daily_metrics" -> "Checking daily metrics…"
 fn step_label(tool: &str) -> String {
     if tool == "run_script" {
@@ -160,7 +188,10 @@ async fn ask_inner(st: &std::sync::Arc<AppState>, question: &str, session: Optio
     let Some(llm) = st.llm() else {
         bail!("AI coach is not set up yet. Add an AI key in Settings (optional).");
     };
-    let system = system_prompt(st).await;
+    let mut system = system_prompt(st).await;
+    if let Some(id) = session {
+        system.push_str(&session_context(st, id).await);
+    }
     let mut msgs: Vec<Msg> = vec![];
     let history = match session {
         Some(id) => st.db.session_msgs(id, 12).await.unwrap_or_default(),
@@ -360,4 +391,26 @@ pub const OUTSIDE_TOOLS: [&str; 13] = [
 pub fn mcp_tool_list(internal: bool) -> Vec<Value> {
     tools().into_iter().filter(|t| internal || OUTSIDE_TOOLS.contains(&t.name))
         .map(|t| json!({"name": t.name, "description": t.description, "inputSchema": t.schema})).collect()
+}
+
+#[cfg(test)]
+mod chat_context_tests {
+    use super::context_text;
+    use serde_json::json;
+    #[test]
+    fn several_tags_are_combined_and_capped() {
+        assert_eq!(context_text(&[]), "");
+        let t = vec![
+            json!({"name": "Marathon", "context": "Goal: sub 3:30 in April."}),
+            json!({"name": "Left calf", "context": "x".repeat(5000)}),
+            json!({"name": "Empty", "context": "  "}),
+        ];
+        let c = context_text(&t);
+        assert!(c.contains("tagged Marathon, Left calf, Empty"));
+        assert!(c.contains("[Marathon] Goal: sub 3:30 in April."));
+        assert!(c.contains("[Left calf] xxx"));
+        assert!(!c.contains("[Empty]"), "a tag without context adds no note");
+        assert!(c.matches('x').count() <= 1500, "one note is capped at 1500 characters");
+        assert!(c.chars().count() < 4600);
+    }
 }
