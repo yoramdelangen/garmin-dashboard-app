@@ -82,6 +82,7 @@ pub fn router(st: Shared) -> Router {
         .route("/event/{id}/close", post(pages2::event_close))
         .route("/checkin", post(today::checkin_post))
         .route("/ask", post(today::ask_post))
+        .route("/sleep/log", post(today::sleep_log))
         .route("/sessions", get(pages2::sessions))
         .route("/session/new", post(pages2::session_new))
         .route("/session/{id}", get(pages2::session))

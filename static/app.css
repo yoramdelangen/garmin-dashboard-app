@@ -254,3 +254,17 @@ details[open]>summary{margin-bottom:10px}
 .sg em{font-style:normal;font-size:.68rem;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);border:1px solid var(--line);border-radius:8px;padding:1px 7px}
 @media (max-width:420px){.together{grid-template-columns:1fr 1fr}.together .tog{grid-column:1/-1}.frow{grid-template-columns:1fr 1fr}.frow>span.muted{grid-column:1/-1}}
 .scatter+.bar{margin-top:10px}
+
+/* sleep stages + log by hand */
+.stagebar{display:flex;height:12px;border-radius:99px;overflow:hidden;margin:12px 0 6px;background:var(--track)}
+.stagebar i{display:block;height:100%}
+.st-deep{background:var(--acc)}
+.st-rem{background:color-mix(in srgb,var(--acc) 62%,transparent)}
+.st-light{background:color-mix(in srgb,var(--acc) 30%,transparent)}
+.st-awake{background:var(--line2)}
+.stagekey{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:.8rem;color:var(--tintmut)}
+.stagekey .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
+.logbyhand{margin-top:8px}
+.logbyhand>summary{cursor:pointer}
+.timerow{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.timerow label{display:block}.timerow input{width:100%;min-height:44px}

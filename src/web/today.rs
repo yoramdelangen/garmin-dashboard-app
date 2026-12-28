@@ -25,11 +25,13 @@ pub async fn parts(st: &Shared, daily: &[Value], ready: Option<i32>) -> anyhow::
     let td = today_str();
     let all = st.db.recent_daily(35).await?;
     let cis = st.db.checkins(120).await?;
-    let ps = feel::pairs(&all, &cis);
+    let details = st.db.sleep_details(120).await?;
+    let ps = feel::pairs_with(&all, &cis, &details);
     let saved = cis.iter().find(|c| s(c, "date") == td).cloned();
     let row = daily.iter().chain(all.iter()).find(|r| s(r, "date") == td).cloned();
     let base: Vec<Value> = all.iter().filter(|r| s(r, "date") != td).cloned().collect();
-    let night = night_card(st, row.as_ref(), &base, saved.as_ref(), feel::complete(&ps), ready).await?;
+    let detail = details.iter().find(|d| s(d, "date") == td).cloned();
+    let night = night_card(st, row.as_ref(), &base, saved.as_ref(), feel::complete(&ps), ready, detail.as_ref()).await?;
     let together = match (&saved, ready) {
         (Some(c), Some(r)) => together_row(r, c["rested"].as_i64().unwrap_or(3)),
         _ => html! {},
@@ -48,24 +50,71 @@ pub async fn parts(st: &Shared, daily: &[Value], ready: Option<i32>) -> anyhow::
     Ok(Parts { night, together, checkin: checkin_card(saved.as_ref()), feel: feel_card(&ps), ask: ask_card(&ctx) })
 }
 
-pub async fn night_card(st: &Shared, row: Option<&Value>, base: &[Value], saved: Option<&Value>, nth: usize, ready: Option<i32>) -> anyhow::Result<Markup> {
+pub async fn night_card(st: &Shared, row: Option<&Value>, base: &[Value], saved: Option<&Value>, nth: usize, ready: Option<i32>, detail: Option<&Value>) -> anyhow::Result<Markup> {
     let stored = match row.and_then(|r| r["date"].as_str()) {
         Some(d) => st.db.summary_get("sleep", d).await?.map(|v| s(&v, "text").to_string()),
         None => None,
     };
     let synced = row.is_some_and(|r| num(r, "sleep_hours").is_some());
-    let (head, body) = feel::night_message(row, base, saved, nth, ready, stored.as_deref());
+    let (head, body) = feel::night_message(row, base, saved, nth, ready, stored.as_deref(), detail);
+    let manual = detail.is_some_and(|d| s(d, "source") == "manual");
+    let stages = detail.filter(|_| !manual).and_then(stage_bar);
     Ok(html! {
         div #night.card.tint {
-            span.eyebrow { "Last night" }
+            span.eyebrow { "Last night" @if manual { " · logged by hand" } }
             p.nhead { (head) }
             p style="margin:.3rem 0 0" { (body) }
+            @if let Some(b) = stages { (b) }
             div.row style="margin-top:10px" {
-                @if synced { a.btn.ghost href="/sleep" { "Sleep details" } }
-                @else { button.btn.sm type="button" data-on:click="@post('/sync')" { "Sync now" } }
+                @if synced && !manual { a.btn.ghost href="/sleep" { "Sleep details" } }
+                @if !synced { button.btn.sm type="button" data-on:click="@post('/sync')" { "Sync now" } }
+            }
+            @if !synced || manual {
+                details.logbyhand {
+                    summary.chip { @if manual { "Change night" } @else { "Log by hand" } }
+                    form method="post" action="/sleep/log" {
+                        p.muted style="margin:0 0 6px" { "No watch data? Enter roughly when you slept. It's marked as an estimate, and the watch replaces it at the next sync." }
+                        div.timerow {
+                            label { span.muted { "Went to bed" } input type="time" name="bed" value=(detail.map(|d| s(d, "bed")).filter(|x| !x.is_empty()).unwrap_or("23:00")) required; }
+                            label { span.muted { "Woke up" } input type="time" name="wake" value=(detail.map(|d| s(d, "wake")).filter(|x| !x.is_empty()).unwrap_or("07:00")) required; }
+                        }
+                        button.btn.full style="margin-top:8px" { "Save night" }
+                    }
+                }
             }
         }
     })
+}
+
+/// Deep / light / REM / awake as one proportional bar plus a legend (CSS variables only).
+fn stage_bar(d: &Value) -> Option<Markup> {
+    let v = |k: &str| num(d, k).filter(|x| *x > 0.0);
+    let parts = [("deep", "Deep", v("deep_s")?), ("rem", "REM", v("rem_s")?), ("light", "Light", v("light_s").unwrap_or(0.0)), ("awake", "Awake", v("awake_s").unwrap_or(0.0))];
+    let total: f64 = parts.iter().map(|p| p.2).sum();
+    Some(html! {
+        div.stagebar role="img" aria-label="Sleep stages" { @for (k, _, secs) in &parts { @if *secs > 0.0 { i class=(format!("st-{k}")) style=(format!("width:{:.1}%", secs / total * 100.0)) {} } } }
+        div.stagekey { @for (k, label, secs) in &parts { @if *secs > 0.0 { span { i class=(format!("dot st-{k}")) {} (label) " " (crate::insights::hm(secs / 3600.0)) } } } }
+    })
+}
+
+#[derive(Deserialize)]
+pub struct LogForm {
+    bed: String,
+    wake: String,
+}
+/// Hand-logged night for this morning. Only when the watch has no sleep for today (the watch is never overwritten).
+pub async fn sleep_log(State(st): State<Shared>, Form(f): Form<LogForm>) -> Res<Redirect> {
+    let td = today_str();
+    if let Some(h) = feel::hours_between(&f.bed, &f.wake) {
+        let existing = st.db.recent_daily(2).await?.into_iter().find(|r| s(r, "date") == td);
+        let garmin_has = existing.as_ref().is_some_and(|r| num(r, "sleep_hours").is_some())
+            && st.db.sleep_details(3).await?.iter().all(|d| s(d, "date") != td || s(d, "source") != "manual");
+        if !garmin_has {
+            st.db.upsert_daily(&serde_json::json!({"date": td, "sleep_hours": (h * 100.0).round() / 100.0})).await?;
+            st.db.sleep_manual_put(&td, f.bed.trim(), f.wake.trim()).await?;
+        }
+    }
+    Ok(Redirect::to("/"))
 }
 
 fn together_row(ready: i32, rested: i64) -> Markup {
@@ -167,7 +216,7 @@ fn feel_card(ps: &[feel::Pair]) -> Markup {
             @if !r.ready {
                 div.bar role="progressbar" aria-valuemin="0" aria-valuemax=(r.needed) aria-valuenow=(r.n) { i style=(format!("width:{pct}%")) {} }
                 p.muted style="margin:.4rem 0" { (r.n) " of " (r.needed) " check-ins for a first read." }
-                p.muted style="margin:0" { "Once there are enough I compare: hours, deep sleep, HRV, resting HR, body battery gain, bedtime and your tags." }
+                p.muted style="margin:0" { "Once there are enough I compare: hours, deep sleep, HRV, resting HR, body battery and your tags." }
             } @else {
                 p style="margin:.5rem 0 .3rem;font-weight:600" { (r.headline) }
                 @for x in &r.factors {
@@ -175,7 +224,7 @@ fn feel_card(ps: &[feel::Pair]) -> Markup {
                 }
                 @if let Some(g) = &r.short { p style="margin:.5rem 0 0" { "Nights of " (g.label) ": you felt rested (4 or 5) after " (g.good) " of " (g.count) "." } }
                 @if let Some(g) = &r.long { p style="margin:.2rem 0 0" { "Nights of " (g.label) ": you felt rested after " (g.good) " of " (g.count) "." } }
-                p.muted style="margin:.5rem 0 0" { "A pattern across " (r.n) " nights, not a diagnosis." }
+                p.muted style="margin:.5rem 0 0" { "A pattern across " (r.n) " nights, not a diagnosis." @if r.manual > 0 { " " (r.manual) " of them were logged by hand, so their hours are estimates." } }
             }
         }
     }

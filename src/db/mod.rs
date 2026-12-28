@@ -92,6 +92,7 @@ impl Db {
             c.execute_batch(include_str!("../../migrations/002_features.sql"))?;
             c.execute_batch(include_str!("../../migrations/003_push.sql"))?;
             c.execute_batch(include_str!("../../migrations/004_checkin.sql"))?;
+            c.execute_batch(include_str!("../../migrations/005_sleep_detail.sql"))?;
             lock_down(&path);
             Ok(Self { conn: Arc::new(Mutex::new(c)) })
         })

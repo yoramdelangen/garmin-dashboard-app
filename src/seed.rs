@@ -29,6 +29,11 @@ pub async fn run(db: &Db, days: i64) -> Result<()> {
             "sleep_score": (76.0 + 10.0 * noise(i, 7)).round(),
             "hrv_last_night": (52.0 + 12.0 * t + 6.0 * noise(i, 8)).round(),
         })).await?;
+        {
+            let hrs = ((7.1 + 0.9 * noise(i, 6)) * 10.0).round() / 10.0 * 3600.0;
+            let (deep, rem, awake) = (hrs * (0.16 + 0.05 * noise(i, 30)), hrs * (0.21 + 0.03 * noise(i, 31)), hrs * 0.04);
+            db.sleep_garmin_put(&ds, Some([Some(deep.round()), Some((hrs - deep - rem).round()), Some(rem.round()), Some(awake.round())])).await?;
+        }
         if i % 2 == 0 {
             let km = if hard { 9.0 + 4.0 * noise(i, 9) } else { 5.5 + 1.5 * noise(i, 10) } + 2.0 * t;
             let pace_s_per_km = 345.0 - 30.0 * t + 8.0 * noise(i, 11);

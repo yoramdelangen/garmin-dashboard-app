@@ -42,6 +42,14 @@ pub fn find_str(v: &Value, keys: &[&str]) -> Option<String> {
     keys.iter().find_map(|k| walk(v, k, 0))
 }
 
+/// Sleep stage seconds [deep, light, rem, awake] from a dailySleep response, `None` when no stage is present.
+/// VERIFY the key names against a real response (see /debug/raw); Garmin Connect uses these in `dailySleepDTO`.
+pub fn sleep_stages(v: &Value) -> Option<[Option<f64>; 4]> {
+    let g = |k: &str| find_f64(v, &[k]).filter(|x| *x >= 0.0);
+    let st = [g("deepSleepSeconds"), g("lightSleepSeconds"), g("remSleepSeconds"), g("awakeSleepSeconds")];
+    st.iter().any(Option::is_some).then_some(st)
+}
+
 pub fn is_run(type_key: Option<&str>) -> bool {
     type_key.map(|t| t.contains("run")).unwrap_or(false)
 }
@@ -104,5 +112,17 @@ mod tests {
         assert_eq!(l[0]["kind"], "interval");
         assert_eq!(laps(&json!({"x": 1})).len(), 0);
         assert!(is_run(Some("trail_running")) && !is_run(Some("cycling")) && !is_run(None));
+    }
+}
+
+#[cfg(test)]
+mod stage_tests {
+    use super::*;
+    #[test]
+    fn stages_are_found_when_present_and_absent_otherwise() {
+        let v = serde_json::json!({"dailySleepDTO": {"sleepTimeSeconds": 25000, "deepSleepSeconds": 3600, "lightSleepSeconds": 15000, "remSleepSeconds": 5400, "awakeSleepSeconds": 600}});
+        assert_eq!(sleep_stages(&v), Some([Some(3600.0), Some(15000.0), Some(5400.0), Some(600.0)]));
+        assert_eq!(sleep_stages(&serde_json::json!({"dailySleepDTO": {"sleepTimeSeconds": 25000}})), None);
+        assert_eq!(sleep_stages(&Value::Null), None);
     }
 }

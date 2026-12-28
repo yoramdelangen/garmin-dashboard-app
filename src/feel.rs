@@ -44,16 +44,27 @@ pub struct Pair {
     pub rhr: Option<f64>,
     pub score: Option<f64>,
     pub battery: Option<f64>,
+    /// hours of deep sleep (Garmin nights only)
+    pub deep: Option<f64>,
+    /// the night was typed in by hand
+    pub manual: bool,
 }
 
 /// Join check-ins with the daily row of the same date (the morning you woke up).
+#[cfg(test)]
 pub fn pairs(daily: &[Value], checkins: &[Value]) -> Vec<Pair> {
+    pairs_with(daily, checkins, &[])
+}
+
+/// Same, with the `sleep_detail` rows (stages, manual flag).
+pub fn pairs_with(daily: &[Value], checkins: &[Value], details: &[Value]) -> Vec<Pair> {
     let mut out: Vec<Pair> = checkins
         .iter()
         .filter_map(|c| {
             let date = c["date"].as_str()?;
             let rested = c["rested"].as_i64()?;
             let d = daily.iter().find(|r| r["date"].as_str() == Some(date));
+            let det = details.iter().find(|r| r["date"].as_str() == Some(date));
             Some(Pair {
                 date: date.to_string(),
                 rested,
@@ -64,6 +75,8 @@ pub fn pairs(daily: &[Value], checkins: &[Value]) -> Vec<Pair> {
                 rhr: d.and_then(|r| f(r, "resting_hr")),
                 score: d.and_then(|r| f(r, "sleep_score")),
                 battery: d.and_then(|r| f(r, "body_battery_high")),
+                deep: det.and_then(|r| f(r, "deep_s")).map(|x| x / 3600.0),
+                manual: det.is_some_and(|r| r["source"].as_str() == Some("manual")),
             })
         })
         .collect();
@@ -114,6 +127,8 @@ pub struct Group {
 #[derive(Serialize, Debug, Clone)]
 pub struct Read {
     pub n: usize,
+    /// of `n`, nights typed in by hand
+    pub manual: usize,
     pub needed: usize,
     pub ready: bool,
     pub headline: String,
@@ -141,6 +156,7 @@ pub fn read(pairs: &[Pair]) -> Read {
         numeric(pairs, "Resting HR", |p| p.rhr),
         numeric(pairs, "Sleep score", |p| p.score),
         numeric(pairs, "Body battery", |p| p.battery),
+        numeric(pairs, "Deep sleep", |p| p.deep),
     ]
     .into_iter()
     .flatten()
@@ -172,7 +188,7 @@ pub fn read(pairs: &[Pair]) -> Read {
             _ => "No clear pattern yet. More check-ins will sharpen this.".into(),
         }
     };
-    Read { n, needed: NEEDED, ready, headline, factors, short: group(pairs, "5.5 h or less", |h| h <= 5.5), long: group(pairs, "7.5 h or more", |h| h >= 7.5) }
+    Read { n, manual: pairs.iter().filter(|p| p.hours.is_some() && p.manual).count(), needed: NEEDED, ready, headline, factors, short: group(pairs, "5.5 h or less", |h| h <= 5.5), long: group(pairs, "7.5 h or more", |h| h >= 7.5) }
 }
 
 trait LowerFirst {
@@ -192,6 +208,18 @@ impl LowerFirst for String {
     }
 }
 
+/// Hours between a bedtime and a wake time ("HH:MM"), across midnight. `None` when unparsable or not a plausible night (2 to 16 h).
+pub fn hours_between(bed: &str, wake: &str) -> Option<f64> {
+    let p = |t: &str| chrono::NaiveTime::parse_from_str(t.trim(), "%H:%M").ok();
+    let (b, w) = (p(bed)?, p(wake)?);
+    let mut mins = (w - b).num_minutes();
+    if mins <= 0 {
+        mins += 24 * 60;
+    }
+    let h = mins as f64 / 60.0;
+    (2.0..=16.0).contains(&h).then_some(h)
+}
+
 /// True when the watch and the person disagree enough to say so.
 pub fn disagree(ready: i32, rested: i64) -> bool {
     (ready < 55 && rested >= 4) || (ready >= 55 && rested <= 2)
@@ -209,7 +237,7 @@ pub fn together(ready: i32, rested: i64) -> (&'static str, &'static str) {
 }
 
 /// The personal note about last night. `today` is the daily row dated today (if there is one).
-pub fn night_message(today: Option<&Value>, base: &[Value], checkin: Option<&Value>, nth: usize, ready: Option<i32>, stored: Option<&str>) -> (String, String) {
+pub fn night_message(today: Option<&Value>, base: &[Value], checkin: Option<&Value>, nth: usize, ready: Option<i32>, stored: Option<&str>, detail: Option<&Value>) -> (String, String) {
     let rested = checkin.and_then(|c| c["rested"].as_i64());
     let hours = today.and_then(|t| f(t, "sleep_hours"));
     let base_hours: Vec<f64> = base.iter().filter_map(|r| f(r, "sleep_hours")).collect();
@@ -221,7 +249,16 @@ pub fn night_message(today: Option<&Value>, base: &[Value], checkin: Option<&Val
                 (Some(r), Some(d)) if r <= 2 && d >= -0.25 => "You slept long enough, but you don't feel it.".to_string(),
                 _ => format!("You slept {}.", hm(h)),
             };
+            let manual = detail.is_some_and(|d| d["source"].as_str() == Some("manual"));
             let mut body = stored.map(str::to_string).filter(|s| !s.is_empty()).unwrap_or_else(|| sleep_rules(t, base));
+            if manual {
+                body += " You logged this night by hand, so it's an estimate.";
+            }
+            if let Some(d) = detail.filter(|_| !manual) {
+                if let (Some(deep), Some(rem)) = (f(d, "deep_s"), f(d, "rem_s")) {
+                    body += &format!(" Deep sleep {}, REM {}.", hm(deep / 3600.0), hm(rem / 3600.0));
+                }
+            }
             if let Some(r) = rested {
                 body += &format!(" You rated this morning {r} out of 5 ({}).", rested_word(r).to_lowercase());
                 if ready.is_some_and(|s| disagree(s, r)) {
@@ -385,6 +422,15 @@ mod tests {
     }
 
     #[test]
+    fn hours_between_crosses_midnight_and_rejects_nonsense() {
+        assert_eq!(hours_between("23:30", "06:45"), Some(7.25));
+        assert_eq!(hours_between("01:00", "06:00"), Some(5.0));
+        assert_eq!(hours_between("07:00", "07:00"), None); // 24 h
+        assert_eq!(hours_between("06:00", "06:30"), None); // 30 min
+        assert_eq!(hours_between("late", "06:30"), None);
+    }
+
+    #[test]
     fn together_handles_disagreement() {
         assert!(disagree(27, 4));
         assert!(!disagree(27, 2));
@@ -398,10 +444,10 @@ mod tests {
     fn message_when_night_missing_uses_other_signals() {
         let base: Vec<Value> = (0..5).map(|i| json!({"date": format!("2026-12-{:02}", i + 1), "sleep_hours": 6.5, "resting_hr": 52.0})).collect();
         let today = json!({"date": "2026-12-28", "resting_hr": 56.0, "body_battery_high": 19.0});
-        let (h, b) = night_message(Some(&today), &base, None, 0, Some(27), None);
+        let (h, b) = night_message(Some(&today), &base, None, 0, Some(27), None, None);
         assert_eq!(h, "I don't have last night yet.");
         assert!(b.contains("body battery reached 19") && b.contains("usual 52") && b.contains("short or restless"), "{b}");
-        let (_, b2) = night_message(None, &base, None, 0, None, None);
+        let (_, b2) = night_message(None, &base, None, 0, None, None, None);
         assert!(b2.contains("Tap Sync"), "{b2}");
     }
 
@@ -410,9 +456,32 @@ mod tests {
         let base: Vec<Value> = (0..5).map(|i| json!({"date": format!("2026-12-{:02}", i + 1), "sleep_hours": 6.5, "resting_hr": 52.0})).collect();
         let today = json!({"date": "2026-12-28", "sleep_hours": 5.2, "resting_hr": 56.0});
         let c = ci("2026-12-28", 4, &[]);
-        let (h, b) = night_message(Some(&today), &base, Some(&c), 1, Some(27), None);
+        let (h, b) = night_message(Some(&today), &base, Some(&c), 1, Some(27), None, None);
         assert!(h.starts_with("A short night, but you feel rested"), "{h}");
         assert!(b.contains("4 out of 5") && b.contains("disagree") && b.contains("check-in 1 of 10"), "{b}");
+    }
+
+    #[test]
+    fn deep_sleep_becomes_a_factor_and_manual_nights_are_counted() {
+        let hours = [4.6, 8.1, 5.2, 7.9, 6.0, 8.4, 4.9, 7.2, 5.5, 8.0, 6.6, 7.7];
+        let rated = [5, 2, 4, 3, 3, 2, 5, 3, 4, 2, 3, 4];
+        let daily: Vec<Value> = (0..12).map(|i| day(&format!("2026-12-{:02}", i + 1), hours[i], 50.0)).collect();
+        let cis: Vec<Value> = (0..12).map(|i| ci(&format!("2026-12-{:02}", i + 1), rated[i], &[])).collect();
+        let det: Vec<Value> = (0..12).map(|i| json!({"date": format!("2026-12-{:02}", i + 1), "deep_s": rated[i] as f64 * 1800.0, "source": if i < 2 { "manual" } else { "garmin" }})).collect();
+        let r = read(&pairs_with(&daily, &cis, &det));
+        let deep = r.factors.iter().find(|x| x.label == "Deep sleep").expect("deep factor");
+        assert!(deep.strength > 0.95 && deep.positive, "{deep:?}");
+        assert_eq!(r.manual, 2);
+    }
+
+    #[test]
+    fn message_mentions_stages_or_manual() {
+        let base: Vec<Value> = (0..5).map(|i| json!({"date": format!("2026-12-{:02}", i + 1), "sleep_hours": 6.5, "resting_hr": 52.0})).collect();
+        let today = json!({"date": "2026-12-28", "sleep_hours": 6.5, "resting_hr": 52.0});
+        let g = json!({"source": "garmin", "deep_s": 3900.0, "rem_s": 5400.0});
+        assert!(night_message(Some(&today), &base, None, 0, None, None, Some(&g)).1.contains("Deep sleep 1 h 05, REM 1 h 30"));
+        let m = json!({"source": "manual"});
+        assert!(night_message(Some(&today), &base, None, 0, None, None, Some(&m)).1.contains("by hand"));
     }
 
     #[test]

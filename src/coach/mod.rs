@@ -306,7 +306,8 @@ async fn run_tool(st: &AppState, name: &str, a: &Value) -> Result<Value> {
             let days = a["days"].as_i64().unwrap_or(90).clamp(7, 180);
             let daily = st.db.recent_daily(days).await?;
             let cis = st.db.checkins(days).await?;
-            let ps = crate::feel::pairs(&daily, &cis);
+            let details = st.db.sleep_details(days).await?;
+            let ps = crate::feel::pairs_with(&daily, &cis, &details);
             json!({"pairs": ps, "read": crate::feel::read(&ps)})
         }
         "get_gear" => Value::Array(st.db.gear().await?),

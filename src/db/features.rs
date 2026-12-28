@@ -133,6 +133,33 @@ impl Db {
         self.run(move |c| rows(c, "SELECT date, rested, legs, tags FROM checkin ORDER BY date DESC LIMIT ?1", params![limit])).await
     }
 
+    // ---- sleep stages + hand-logged nights -----------------------------------------------
+    /// Garmin night: stages may be missing. Replaces a manual entry for that date (the watch is the better source).
+    pub async fn sleep_garmin_put(&self, date: &str, st: Option<[Option<f64>; 4]>) -> Result<()> {
+        let d = date.to_string();
+        let [deep, light, rem, awake] = st.unwrap_or([None; 4]);
+        self.run(move |c| Ok(unit(c.execute(
+            "INSERT INTO sleep_detail (date, deep_s, light_s, rem_s, awake_s, source) VALUES (?1,?2,?3,?4,?5,'garmin') \
+             ON CONFLICT(date) DO UPDATE SET deep_s = COALESCE(excluded.deep_s, CASE WHEN sleep_detail.source='garmin' THEN sleep_detail.deep_s END), \
+               light_s = COALESCE(excluded.light_s, CASE WHEN sleep_detail.source='garmin' THEN sleep_detail.light_s END), \
+               rem_s = COALESCE(excluded.rem_s, CASE WHEN sleep_detail.source='garmin' THEN sleep_detail.rem_s END), \
+               awake_s = COALESCE(excluded.awake_s, CASE WHEN sleep_detail.source='garmin' THEN sleep_detail.awake_s END), \
+               source = 'garmin', bed = NULL, wake = NULL",
+            params![d, deep, light, rem, awake])?))).await
+    }
+    pub async fn sleep_manual_put(&self, date: &str, bed: &str, wake: &str) -> Result<()> {
+        let (d, b, w) = (date.to_string(), bed.to_string(), wake.to_string());
+        self.run(move |c| Ok(unit(c.execute(
+            "INSERT INTO sleep_detail (date, source, bed, wake) VALUES (?1,'manual',?2,?3) \
+             ON CONFLICT(date) DO UPDATE SET source = 'manual', bed = excluded.bed, wake = excluded.wake, deep_s = NULL, light_s = NULL, rem_s = NULL, awake_s = NULL \
+             WHERE sleep_detail.source = 'manual'",
+            params![d, b, w])?))).await
+    }
+    /// Newest first.
+    pub async fn sleep_details(&self, limit: i64) -> Result<Vec<Value>> {
+        self.run(move |c| rows(c, "SELECT date, deep_s, light_s, rem_s, awake_s, source, bed, wake FROM sleep_detail ORDER BY date DESC LIMIT ?1", params![limit])).await
+    }
+
     // ---- gear --------------------------------------------------------------------------
     pub async fn gear_add(&self, name: &str, kind: &str, max_km: f64, start_km: f64, types: &str, start: &str) -> Result<()> {
         let (n, k, t, s) = (name.to_string(), kind.to_string(), types.to_string(), start.to_string());

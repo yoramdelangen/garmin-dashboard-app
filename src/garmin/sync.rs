@@ -51,6 +51,9 @@ pub async fn sync_days(g: &Garmin, db: &Db, days: i64) -> Result<usize> {
             "raw": {"summary": summary, "sleep": sleep, "hrv": hrv},
         });
         db.upsert_daily(&doc).await?;
+        if doc["sleep_hours"].is_number() {
+            db.sleep_garmin_put(&ds, super::extract::sleep_stages(&sl)).await?;
+        }
         n += 1;
     }
 

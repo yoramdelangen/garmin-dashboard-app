@@ -99,6 +99,8 @@ curl -s $A $B/ | grep -q "Check-in saved" && curl -s $A $B/ | grep -q "Rated 4 o
 check "check-in without a rating is ignored" 303 "$(code $A -X POST $B/checkin -d 'legs=okay')"
 check "ask creates a chat and re-posts (307)" 307 "$(code $A -X POST $B/ask -d 'q=Show+my+last+runs')"
 check "empty ask goes home" 303 "$(code $A -X POST $B/ask -d 'q=+')"
+curl -s $A $B/ | grep -q 'class="stagebar"' && echo "ok   night card shows the sleep stage bar" || { echo "FAIL stage bar"; fail=1; }
+check "log by hand needs a valid night" 303 "$(code $A -X POST $B/sleep/log -d 'bed=07:00&wake=07:00')"
 check "ask.js is served" 200 "$(code $A $B/static/ask.js)"
 DS='-H Datastar-Request:true'
 curl -s -D "$DIR/h.txt" $A $DS -X POST $B/sync > "$DIR/ds.txt"
