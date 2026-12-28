@@ -1,4 +1,5 @@
 mod ai;
+mod chatrun;
 mod coach;
 mod config;
 mod db;

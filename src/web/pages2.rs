@@ -555,6 +555,7 @@ pub async fn sessions(State(st): State<Shared>, Query(q): Query<BgQ>) -> Res<Mar
 async fn chat_block(st: &Shared, id: i64) -> anyhow::Result<Markup> {
     let msgs = st.db.session_msgs(id, 200).await?;
     let recs = st.db.recs(Some("pending"), 5).await?;
+    let working = st.chats.slot(id).status();
     Ok(html! {
         div #msgs aria-live="polite" {
             @for m in &msgs { @if s(m, "role") == "assistant" { div class="bubble assistant md" { (super::md::render(s(m, "content"))) } } @else { div class=(format!("bubble {}", s(m, "role"))) { (s(m, "content")) } } }
@@ -570,6 +571,9 @@ async fn chat_block(st: &Shared, id: i64) -> anyhow::Result<Markup> {
                     }
                 }
             }
+            @if let Some(status) = &working {
+                div.bubble.assistant.typing.live aria-label="The coach is working" { i {} i {} i {} span.status { (status) } }
+            }
         }
     })
 }
@@ -583,24 +587,53 @@ pub async fn session(State(st): State<Shared>, Path(id): Path<i64>) -> Res<Marku
         @if !ai { div.card.note { "The coach needs an AI. " a href="/setup" { "Connect one" } " (optional). Everything else works without it." } }
         @if empty && ai { div.card.tint { "Ask about last night, today's workout, your goals or an injury. The coach checks your data first, and only recommends changes: you approve them." } }
         (block)
+        @if ai { div data-init=(format!("@get('/session/{id}/events')")) hidden {} }
         form.chatform data-chat method="post" action=(format!("/session/{id}/ask")) data-on:submit=(format!("@post('/session/{id}/send', {{contentType: 'form'}})")) {
-            input name="q" placeholder="Message your coach" required autocomplete="off" aria-label="Message" disabled[!ai];
+            textarea.chatinput name="q" rows="1" placeholder="Message your coach" required maxlength="2000" autocomplete="off" enterkeyhint="send" aria-label="Message" disabled[!ai] {}
             button.btn disabled[!ai] aria-label="Send" { "Send" }
         }
     }))
 }
-/// Chat send without a page reload: returns the refreshed message list (the page shows a typing bubble meanwhile).
+/// Chat send: saves your message, starts the answer in the background and returns at once.
+/// The answer arrives over the session's event stream (`session_events`), also if you leave and come back.
 pub async fn session_send(State(st): State<Shared>, Path(id): Path<i64>, Form(f): Form<Ask>) -> Res<Markup> {
     let q = f.q.trim().chars().take(2000).collect::<String>();
     if !q.is_empty() && st.db.session_get(id).await?.is_some() {
-        let first = st.db.session_msgs(id, 1).await?.is_empty();
-        if first { st.db.session_rename(id, &clean(&q, 50)).await?; }
-        if let Err(e) = coach::ask_in(&st, &q, Some(id)).await {
-            st.db.session_log(id, "user", &q).await.ok();
-            st.db.session_log(id, "assistant", &format!("⚠ {e:#}")).await?;
+        let slot = st.chats.slot(id);
+        if st.llm().is_some() && slot.start("Thinking…") {
+            let first = st.db.session_msgs(id, 1).await?.is_empty();
+            if first { st.db.session_rename(id, &clean(&q, 50)).await?; }
+            if let Err(e) = st.db.session_log(id, "user", &q).await { slot.finish(); return Err(e.into()); }
+            let st2 = st.clone();
+            tokio::spawn(async move {
+                let slot = st2.chats.slot(id);
+                let _done = crate::chatrun::Done(slot.clone());
+                if let Err(e) = coach::ask_stream(&st2, id, &|text| slot.set(text)).await {
+                    st2.db.session_log(id, "assistant", &format!("⚠ {e:#}")).await.ok();
+                }
+            });
         }
     }
     Ok(chat_block(&st, id).await?)
+}
+/// Server-Sent Events for one chat: the current message list now, and again whenever it changes
+/// (status of the coach, the finished answer). Datastar applies each event to `#msgs` and reconnects by itself.
+pub async fn session_events(State(st): State<Shared>, Path(id): Path<i64>) -> impl IntoResponse {
+    use axum::response::sse::{Event, KeepAlive, Sse};
+    let rx = st.chats.slot(id).subscribe();
+    let stream = futures_util::stream::unfold((st, rx, true), move |(st, mut rx, first)| async move {
+        if !first && rx.changed().await.is_err() {
+            return None;
+        }
+        let block = chat_block(&st, id).await.ok()?;
+        let data = block.into_string().lines().map(|l| format!("elements {l}")).collect::<Vec<_>>().join("\n");
+        let ev = Event::default().event("datastar-patch-elements").data(data);
+        Some((Ok::<Event, std::convert::Infallible>(ev), (st, rx, false)))
+    });
+    (
+        [(h::CACHE_CONTROL, "no-cache"), (h::HeaderName::from_static("x-accel-buffering"), "no")],
+        Sse::new(stream).keep_alive(KeepAlive::new().interval(std::time::Duration::from_secs(15))),
+    )
 }
 #[derive(Deserialize)]
 pub struct Ask { q: String }

@@ -95,6 +95,8 @@ pub struct AppState {
     rt: RwLock<Runtime>,
     /// Command-line AI sign-in in progress (kept alive while the person approves it in their browser).
     pub login: ai::cli_login::Login,
+    /// Coach answers being written in the background, per chat.
+    pub chats: crate::chatrun::Hub,
 }
 pub type Shared = Arc<AppState>;
 
@@ -126,7 +128,7 @@ async fn build(db: &Db, vault: &Vault) -> Result<Runtime> {
 impl AppState {
     pub async fn load(db: Db, vault: Vault) -> Result<Self> {
         let rt = build(&db, &vault).await?;
-        Ok(Self { db, vault, rt: RwLock::new(rt), login: Default::default() })
+        Ok(Self { db, vault, rt: RwLock::new(rt), login: Default::default(), chats: Default::default() })
     }
     pub fn cfg(&self) -> Config {
         self.rt.read().unwrap().cfg.clone()

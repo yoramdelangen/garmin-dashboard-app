@@ -48,7 +48,7 @@ check "approve recommendation" 303 "$(code $A -X POST $B/recommendation/$RID/app
 check "decline after approve is a no-op" 303 "$(code $A -X POST $B/recommendation/$RID/decline)"
 curl -s $A $B/recommendation/$RID | grep -q "Status:" && echo "ok   stays approved" || { echo "FAIL status"; fail=1; }
 # score an activity
-ID=$(curl -s $A "$B/activity" | grep -o '/activity/[0-9]*' | head -1 | cut -d/ -f3)
+ID=$(curl -s $A "$B/running" | grep -o '/activity/[0-9]*' | head -1 | cut -d/ -f3)
 check "score activity $ID" 200 "$(code $A -L $B/activity/$ID/score -d 'score=7&note=felt+good')"
 grep -q "7 / 10\|scored it 7" "$DIR/out.html" && echo "ok   score + reflection saved" || { echo "FAIL score"; fail=1; }
 check "out-of-range score ignored" 303 "$(code $A -X POST $B/activity/$ID/score -d 'score=11')"

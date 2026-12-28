@@ -27,6 +27,15 @@ code $A -L -d 'q=Please+change+today+to+an+easy+run' $B/session/1/ask >/dev/null
 has "assistant reply shown in the session" "waits for your approval"
 curl -s $A $B/ | grep -q "Swap today for an easy run" && echo "ok   recommendation waits on Today" || { echo "FAIL no recommendation"; fail=1; }
 curl -s $A $B/schedule | grep -q "Intervals" && echo "ok   schedule not changed by the model" || { echo "FAIL schedule changed"; fail=1; }
+# live chat: send returns at once, the answer is written in the background and streamed over SSE
+code $A -X POST $B/session/new >/dev/null
+check "live send returns immediately" 200 "$(code $A -H 'Datastar-Request: true' -X POST $B/session/2/send -d 'q=How+did+I+sleep')"
+ok=0; for i in $(seq 1 40); do curl -s $A $B/session/2 | grep -q 'class="bubble assistant md"' && { ok=1; break; }; sleep 0.2; done
+[ $ok = 1 ] && echo "ok   live answer is saved by the background task" || { echo "FAIL live answer never arrived"; fail=1; }
+curl -s $A $B/session/2 | grep -q 'class="bubble user"' && echo "ok   your message is kept" || { echo "FAIL user message missing"; fail=1; }
+curl -s -N --max-time 2 $A -H 'Datastar-Request: true' $B/session/2/events | grep -q "event: datastar-patch-elements" && echo "ok   event stream sends the chat" || { echo "FAIL event stream"; fail=1; }
+curl -s $A $B/session/2 | grep -q 'data-init="@get(' && echo "ok   page subscribes to the stream" || { echo "FAIL no subscription"; fail=1; }
+curl -s $A $B/session/2 | grep -q '<textarea class="chatinput"' && echo "ok   message box is a textarea" || { echo "FAIL textarea"; fail=1; }
 # sessions: the automatic summaries session is stored but hidden
 curl -s $A $B/sessions > "$DIR/out.html"; grep -q "Summaries" "$DIR/out.html" && { echo "FAIL background session listed"; fail=1; } || echo "ok   background session hidden"
 curl -s $A "$B/sessions?bg=1" > "$DIR/out.html"; has "background session shown on request" "Summaries"

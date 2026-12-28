@@ -136,6 +136,27 @@ pub async fn ask(st: &std::sync::Arc<AppState>, question: &str) -> Result<String
 
 /// Same, but inside a chat session (history and log live in that session).
 pub async fn ask_in(st: &std::sync::Arc<AppState>, question: &str, session: Option<i64>) -> Result<String> {
+    ask_inner(st, question, session, true, &|_| {}).await
+}
+
+/// For the live chat: the question is already saved in the session, and `progress` is told what the coach is doing.
+pub async fn ask_stream(st: &std::sync::Arc<AppState>, session: i64, progress: &(dyn Fn(&str) + Send + Sync)) -> Result<String> {
+    ask_inner(st, "", Some(session), false, progress).await
+}
+
+/// "get_daily_metrics" -> "Checking daily metrics…"
+fn step_label(tool: &str) -> String {
+    if tool == "run_script" {
+        return "Crunching your numbers…".into();
+    }
+    if tool == "recommend_change" {
+        return "Preparing a recommendation…".into();
+    }
+    let t = tool.trim_start_matches("get_").replace('_', " ");
+    format!("Checking {t}…")
+}
+
+async fn ask_inner(st: &std::sync::Arc<AppState>, question: &str, session: Option<i64>, log_question: bool, progress: &(dyn Fn(&str) + Send + Sync)) -> Result<String> {
     let Some(llm) = st.llm() else {
         bail!("AI coach is not set up yet. Add an AI key in Settings (optional).");
     };
@@ -153,11 +174,14 @@ pub async fn ask_in(st: &std::sync::Arc<AppState>, question: &str, session: Opti
             _ => {}
         }
     }
-    msgs.push(Msg::User(question.to_string()));
-    match session { Some(id) => st.db.session_log(id, "user", question).await.ok(), None => st.db.log_chat("user", question).await.ok() };
+    if log_question {
+        msgs.push(Msg::User(question.to_string()));
+        match session { Some(id) => st.db.session_log(id, "user", question).await.ok(), None => st.db.log_chat("user", question).await.ok() };
+    }
 
     let defs = tools();
-    for _ in 0..MAX_STEPS {
+    for step in 0..MAX_STEPS {
+        progress(if step == 0 { "Thinking…" } else { "Writing the answer…" });
         let reply = llm.complete(&system, &msgs, &defs).await?;
         if reply.calls.is_empty() {
             match session { Some(id) => st.db.session_log(id, "assistant", &reply.text).await.ok(), None => st.db.log_chat("assistant", &reply.text).await.ok() };
@@ -165,6 +189,7 @@ pub async fn ask_in(st: &std::sync::Arc<AppState>, question: &str, session: Opti
         }
         msgs.push(Msg::Assistant { text: reply.text.clone(), calls: reply.calls.clone() });
         for c in reply.calls {
+            progress(&step_label(&c.name));
             let out = match run_tool_pub(st, &c.name, &c.args, true).await {
                 Ok(v) => v.to_string(),
                 Err(e) => json!({"error": format!("{e:#}")}).to_string(),
