@@ -6,6 +6,16 @@ Rules: add a line under `## Unreleased` for every change you would notice as a u
 
 ## Unreleased
 
+### Added
+- A sign-in page with your password, replacing the browser's pop-up login. You stay signed in on a device for a while after you last open the app.
+- Passkeys: sign in with your phone's or computer's fingerprint, face or screen lock (needs an https address). Add and remove them in Settings > Sign-in.
+- Two-step verification with an authenticator app, plus recovery codes in case you lose the app.
+- Sign in another device by scanning a QR code from a device you are already signed in on.
+- Sign out on this device, or on all devices at once.
+
+### Changed
+- After updating you have to sign in once with your password, because the old browser login no longer applies.
+
 ## 0.0.4 - 2026-12-28
 
 ### Added
@@ -18,6 +28,7 @@ Rules: add a line under `## Unreleased` for every change you would notice as a u
 
 ### Fixed
 - Sync only writes summaries for nights and workouts from the last two weeks, so an old import no longer floods you with summaries.
+- The chat message box sits right above the bottom navigation bar.
 
 ## 0.0.3 - 2026-12-28
 
