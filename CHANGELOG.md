@@ -6,6 +6,8 @@ Rules: add a line under `## Unreleased` for every change you would notice as a u
 
 ## Unreleased
 
+## 0.0.4 - 2026-12-28
+
 ### Added
 - What's new page (More > What's new) with this changelog and the version you are running.
 - Chats can be named, pinned and tagged. Tags give the coach extra context for that chat.
