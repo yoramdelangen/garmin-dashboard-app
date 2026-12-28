@@ -303,3 +303,7 @@ details.tagcard>*+*{margin-top:10px}
   .sess-mobile,.sesslink{display:none}
   .sess-hint{display:block}
 }
+
+/* page headers stay at the top while a long page scrolls */
+.top{position:sticky;top:0;z-index:6;padding:8px 0 8px;background:var(--bg);box-shadow:0 1px 0 var(--line)}
+.top h1{margin-top:0;margin-bottom:0}
