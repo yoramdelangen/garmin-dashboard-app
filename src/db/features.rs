@@ -35,11 +35,13 @@ impl Db {
         let (k, r) = (kind.to_string(), rf.to_string());
         self.run(move |c| Ok(rows(c, "SELECT text, source, created FROM summary WHERE kind = ?1 AND ref = ?2", params![k, r])?.into_iter().next())).await
     }
+    /// Nights and workouts that still need a short summary. Only the last two weeks count: the first sync imports
+    /// a month or more of history, and nothing from before that window is ever sent to the model or announced.
     pub async fn summaries_missing(&self) -> Result<(Vec<String>, Vec<i64>)> {
         self.run(|c| {
-            let nights = rows(c, "SELECT date FROM daily WHERE sleep_hours IS NOT NULL AND date NOT IN (SELECT ref FROM summary WHERE kind='sleep') ORDER BY date DESC LIMIT 3", [])?
+            let nights = rows(c, "SELECT date FROM daily WHERE sleep_hours IS NOT NULL AND date >= date('now','localtime','-14 days') AND date NOT IN (SELECT ref FROM summary WHERE kind='sleep') ORDER BY date DESC LIMIT 3", [])?
                 .iter().filter_map(|r| r["date"].as_str().map(String::from)).collect();
-            let acts = rows(c, "SELECT garmin_id FROM activity WHERE CAST(garmin_id AS TEXT) NOT IN (SELECT ref FROM summary WHERE kind='activity') ORDER BY start DESC LIMIT 3", [])?
+            let acts = rows(c, "SELECT garmin_id FROM activity WHERE substr(start,1,10) >= date('now','localtime','-14 days') AND CAST(garmin_id AS TEXT) NOT IN (SELECT ref FROM summary WHERE kind='activity') ORDER BY start DESC LIMIT 14", [])?
                 .iter().filter_map(|r| r["garmin_id"].as_i64()).collect();
             Ok((nights, acts))
         }).await
@@ -336,6 +338,22 @@ mod tests {
         let mut cfg = Config::test_default();
         cfg.db_path = dir.join("t.db");
         Db::connect(&cfg).await.unwrap()
+    }
+    #[tokio::test]
+    async fn only_the_last_two_weeks_get_summaries() {
+        use serde_json::json;
+        let db = tmp().await;
+        let day = |n: i64| (chrono::Local::now().date_naive() - chrono::Duration::days(n)).to_string();
+        for (id, ago) in [(1, 1), (2, 13), (3, 15), (4, 40)] {
+            db.upsert_activity(&json!({"garmin_id": id, "start": format!("{}T07:00:00", day(ago)), "type": "running", "name": "Run"})).await.unwrap();
+        }
+        db.upsert_daily(&json!({"date": day(1), "sleep_hours": 7.0})).await.unwrap();
+        db.upsert_daily(&json!({"date": day(20), "sleep_hours": 6.0})).await.unwrap();
+        let (nights, acts) = db.summaries_missing().await.unwrap();
+        assert_eq!(acts, vec![1, 2], "activities older than 14 days are skipped");
+        assert_eq!(nights, vec![day(1)], "nights older than 14 days are skipped");
+        db.summary_put("activity", "1", "done", "rules").await.unwrap();
+        assert_eq!(db.summaries_missing().await.unwrap().1, vec![2]);
     }
     #[tokio::test]
     async fn scores_are_validated_and_updated() {
