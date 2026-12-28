@@ -9,6 +9,8 @@ COPY Cargo.toml Cargo.lock* ./
 RUN mkdir src && echo 'fn main() {}' > src/main.rs && cargo build --release --locked && rm -rf src
 COPY src ./src
 COPY migrations ./migrations
+# CHANGELOG.md is embedded at compile time (include_str!) for the What's new page
+COPY CHANGELOG.md ./CHANGELOG.md
 # static/sw.js is embedded at compile time (include_str!), so the build stage needs it too
 COPY static ./static
 # make sure cargo sees the real sources as newer than the dummy build

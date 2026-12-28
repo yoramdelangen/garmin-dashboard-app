@@ -1,3 +1,4 @@
+mod changelog;
 mod md;
 mod organise;
 mod pages;
@@ -56,6 +57,7 @@ pub fn router(st: Shared) -> Router {
         .route("/notifications", get(pages::notifications))
         .route("/memory", get(pages::memory))
         .route("/more", get(pages::more))
+        .route("/changelog", get(changelog::page))
         .route("/settings", get(pages::settings).post(pages::settings_post))
         .route("/settings/mcp-token", post(pages2::mcp_token))
         .route("/schedule", get(pages2::schedule))

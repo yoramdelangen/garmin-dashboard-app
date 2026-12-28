@@ -11,7 +11,7 @@ run-name: Release ${{ inputs.version || github.event.release.tag_name }}
 #       created with notes generated from the previous version.
 #     The "Run workflow" form (with the version box) only appears once this file is on the default branch.
 #
-# For a new version the workflow bumps `version` in Cargo.toml (and Cargo.lock), commits that to main,
+# For a new version the workflow bumps `version` in Cargo.toml (and Cargo.lock), dates the "Unreleased" notes in CHANGELOG.md, commits that to main,
 # runs the tests, builds linux/amd64 (ARM64 is skipped for now) and publishes ghcr.io/<owner>/<repo>
 # as :X.Y.Z, :X.Y, :X (not for 0.x) and :latest.
 # Commits made with GITHUB_TOKEN do not trigger other workflows, so there is no loop.
@@ -97,12 +97,18 @@ jobs:
         env:
           VERSION: ${{ steps.v.outputs.version }}
         run: |
+          # Refuse to release without notes: "## Unreleased" in CHANGELOG.md must have content
+          if ! awk '/^## Unreleased[[:space:]]*$/{f=1;next} /^## /{f=0} f&&NF{n=1} END{exit !n}' CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has nothing under '## Unreleased'. Add the notes on main, then release again."; exit 1
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           sed -i '0,/^version = ".*"/s//version = "'"$VERSION"'"/' Cargo.toml
           cargo update --workspace
+          # CHANGELOG.md: the "Unreleased" notes become this version; a fresh empty "Unreleased" stays on top
+          sed -i '0,/^## Unreleased[[:space:]]*$/s//## Unreleased\n\n## '"$VERSION"' - '"$(date -u +%F)"'/' CHANGELOG.md
           if ! git diff --quiet; then
-            git add Cargo.toml Cargo.lock
+            git add Cargo.toml Cargo.lock CHANGELOG.md
             git commit -m "chore(release): v$VERSION"
           fi
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"

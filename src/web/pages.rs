@@ -59,6 +59,7 @@ fn row_icon(href: &str) -> &'static str {
         h if h.starts_with("/memory") => "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 3v18\"/>",
         h if h.starts_with("/setup") || h.starts_with("/mcp") => "<path d=\"M9 3v5M15 3v5M7 8h10v4a5 5 0 0 1-10 0zM12 17v4\"/>",
         h if h.starts_with("/running") || h.starts_with("/activity") => "<path d=\"M3 17l6-8 4 5 3-4 5 7\"/>",
+        h if h.starts_with("/changelog") => "<path d=\"M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z\"/>",
         h if h.starts_with("/plans") => "<path d=\"M5 4h14v16H5zM9 9h6M9 13h6\"/>",
         _ => "<path d=\"M9 6l6 6-6 6\"/>",
     }
@@ -412,6 +413,8 @@ pub async fn more(State(st): State<Shared>) -> Res<Markup> {
         (row("/events", "Life events", "Injury, baby, night shifts", if open_events > 0 { pill(&format!("{open_events} open"), "warn") } else { html!{} }))
         (row("/sessions", "Chat sessions", "All your chats with the coach", html!{}))
         (row("/settings", "Settings", "AI, Garmin, notifications, access", html!{}))
+        h2 { "About" }
+        (row("/changelog", "What's new", &format!("Version {}", super::changelog::VERSION), html!{}))
     }))
 }
 
