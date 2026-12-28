@@ -156,7 +156,7 @@ html[data-theme=cockpit] .tabs a{font-family:"JetBrains Mono",monospace;font-siz
   html[data-theme=cockpit] .tabs{background:#0F1618;border:1px solid #1E2F32;border-radius:2px;box-shadow:0 0 30px rgba(61,245,224,.10)}
   html[data-theme=cockpit] .tabs a{border-radius:2px;min-height:0;height:40px;padding:0;gap:1px;border:1px solid transparent}
   html[data-theme=cockpit] .tabs a.on{background:#3DF5E01a;border-color:#3DF5E066;color:#3DF5E0}
-  html[data-theme=aurora] .chatform,html[data-theme=pearl] .chatform,html[data-theme=orbit] .chatform,html[data-theme=cockpit] .chatform{bottom:calc(96px + env(safe-area-inset-bottom))}
+  html[data-theme=aurora] .chatform,html[data-theme=pearl] .chatform,html[data-theme=orbit] .chatform,html[data-theme=cockpit] .chatform{bottom:calc(64px + env(safe-area-inset-bottom))}
 }
 /* tablet and desktop: rail / sidebar keep the theme colours */
 @media (min-width:768px){
