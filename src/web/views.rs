@@ -37,6 +37,7 @@ pub(crate) fn layout(title: &str, active: &str, body: Markup) -> Markup {
                 script type="module" src="/static/datastar.js" {}
                 script src="/static/busy.js" defer {}
                 script src="/static/chat.js" defer {}
+                script src="/static/ask.js" defer {}
                 title { (title) " · Coach" }
             }
             body {
@@ -98,7 +99,7 @@ fn tile(label: &str, value: String, unit: &str, spark: &[f64]) -> Markup {
     }
 }
 
-pub fn dashboard_body(daily: &[Value], acts: &[Value]) -> Markup {
+pub fn dashboard_body(daily: &[Value]) -> Markup {
     let last = daily.last().cloned().unwrap_or(Value::Null);
     html! {
         div #dash {
@@ -110,19 +111,6 @@ pub fn dashboard_body(daily: &[Value], acts: &[Value]) -> Markup {
                 (tile("Stress", fmt(f(&last, "stress_avg"), 0), "avg", &series(daily, "stress_avg")))
                 (tile("Steps", fmt(f(&last, "steps"), 0), "", &series(daily, "steps")))
             }
-            h2 { "Recent workouts" }
-            @if acts.is_empty() { p.muted { "No activities yet. Tap Sync." } }
-            ul.list {
-                @for a in acts {
-                    li {
-                        b { (a["name"].as_str().unwrap_or(a["type"].as_str().unwrap_or("Activity"))) }
-                        span.muted { " " (a["start"].as_str().unwrap_or("").get(..10).unwrap_or("")) }
-                        div { (fmt(f(a, "distance_m").map(|m| m / 1000.0), 1)) " km · "
-                              (fmt(f(a, "duration_s").map(|s| s / 60.0), 0)) " min · "
-                              (fmt(f(a, "avg_hr"), 0)) " bpm" }
-                    }
-                }
-            }
         }
     }
 }
@@ -132,7 +120,7 @@ fn greeting() -> &'static str {
     match chrono::Local::now().hour() { 5..=11 => "Good morning", 12..=17 => "Good afternoon", _ => "Good evening" }
 }
 
-pub fn dashboard(daily: &[Value], acts: &[Value], garmin_ok: bool, ready: Option<Readiness>, extras: Markup) -> Markup {
+pub fn dashboard(daily: &[Value], garmin_ok: bool, ready: Option<Readiness>, extras: Markup, parts: super::today::Parts) -> Markup {
     layout("Today", "today", html! {
         header.top {
             div.hd { span.eyebrow { (chrono::Local::now().format("%A %-d %B").to_string()) } h1 { (greeting()) } }
@@ -144,21 +132,28 @@ pub fn dashboard(daily: &[Value], acts: &[Value], garmin_ok: bool, ready: Option
         div #toast {}
         div.dcols { div.dleft {
         @if !garmin_ok { div.error { "Garmin is not connected. Open the " a href="/setup" { "Setup" } " tab." } }
+        (parts.night)
         @if let Some(r) = &ready {
-            div.ready {
+            div.ready #call {
                 div.score style=(format!("--p:{}", r.score)) { (r.score) }
-                div { b { (r.label) } ul.reasons { @for x in &r.reasons { li { (x) } } } }
+                div { span.eyebrow { "Today's call" } b { (r.label) } ul.reasons { @for x in &r.reasons { li { (x) } } } }
             }
         }
+        (parts.together)
+        (parts.checkin)
         (extras)
-        h2 { "Summary" }
-        div.chips {
-            @for d in [7, 30, 90] {
-                button.chip data-on:click=(format!("@get('/summary?days={d}')")) { (d) "d" }
+        } div.dright {
+            (dashboard_body(daily))
+            h2 { "Summary" }
+            div.chips {
+                @for d in [7, 30, 90] {
+                    button.chip data-on:click=(format!("@get('/summary?days={d}')")) { (d) "d" }
+                }
             }
-        }
-        div #summary data-init="@get('/summary?days=7')" {}
-        } div.dright { (dashboard_body(daily, acts)) } }
+            div #summary data-init="@get('/summary?days=7')" {}
+            (parts.feel)
+            (parts.ask)
+        } }
     })
 }
 

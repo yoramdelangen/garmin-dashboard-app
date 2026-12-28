@@ -90,6 +90,16 @@ grep -q "not available here" "$DIR/cm.json" && echo "ok   code mode cannot reach
 mcpcall '{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"run_script","arguments":{"code":"let i = 0; loop { i += 1; }"}}}' > "$DIR/cm.json"
 grep -q "isError" "$DIR/cm.json" && echo "ok   infinite loop is stopped" || { echo "FAIL loop"; cat "$DIR/cm.json"; fail=1; }
 check "disable outside access" 303 "$(code $A -X POST $B/settings -d 'notify_morning=1')"
+# --- morning check-in, sleep & feel, ask box
+curl -s $A $B/ | grep -q "How do you feel this morning" && echo "ok   Today asks for a check-in" || { echo "FAIL check-in form"; fail=1; }
+curl -s $A $B/ | grep -q 'id="night"' && curl -s $A $B/ | grep -q "Sleep &amp; feel" && curl -s $A $B/ | grep -q 'id="askform"' && echo "ok   Today has the night card, sleep & feel and the ask box" || { echo "FAIL today parts"; fail=1; }
+curl -s $A $B/ | grep -q "Recent workouts" && { echo "FAIL recent workouts list is still there"; fail=1; } || echo "ok   recent workouts list is gone"
+check "check-in saved" 303 "$(code $A -X POST $B/checkin -d 'rested=4&t_alcohol=1&legs=okay')"
+curl -s $A $B/ | grep -q "Check-in saved" && curl -s $A $B/ | grep -q "Rated 4 of 5" && echo "ok   saved check-in shows on Today" || { echo "FAIL saved check-in"; fail=1; }
+check "check-in without a rating is ignored" 303 "$(code $A -X POST $B/checkin -d 'legs=okay')"
+check "ask creates a chat and re-posts (307)" 307 "$(code $A -X POST $B/ask -d 'q=Show+my+last+runs')"
+check "empty ask goes home" 303 "$(code $A -X POST $B/ask -d 'q=+')"
+check "ask.js is served" 200 "$(code $A $B/static/ask.js)"
 DS='-H Datastar-Request:true'
 curl -s -D "$DIR/h.txt" $A $DS -X POST $B/sync > "$DIR/ds.txt"
 grep -qi "content-type: text/event-stream" "$DIR/h.txt" && grep -q "^event: datastar-patch-elements" "$DIR/ds.txt" && grep -q 'id="dash"' "$DIR/ds.txt" && echo "ok   datastar: sync answers with a patch-elements event for #dash" || { echo "FAIL datastar sync"; head -c 400 "$DIR/ds.txt"; fail=1; }

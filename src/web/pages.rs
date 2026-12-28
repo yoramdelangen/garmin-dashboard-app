@@ -67,11 +67,6 @@ fn row_icon(href: &str) -> &'static str {
 // ------------------------------------------------------------------ Today extras
 pub async fn home_extras(st: &Shared) -> anyhow::Result<Markup> {
     let td = today();
-    let daily = st.db.recent_daily(2).await?;
-    let sleep = match daily.last().and_then(|r| r["date"].as_str()) {
-        Some(d) => st.db.summary_get("sleep", d).await?,
-        None => None,
-    };
     let pending = st.db.recs(Some("pending"), 1).await?;
     let approved: Vec<Value> = st.db.recs(Some("approved"), 3).await?.into_iter().filter(|r| s(r, "date") == td.to_string()).collect();
     let wd = td.weekday().number_from_monday() as i64;
@@ -83,9 +78,6 @@ pub async fn home_extras(st: &Shared) -> anyhow::Result<Markup> {
     let unread = st.db.notices_unread().await?;
     Ok(html! {
         @if unread > 0 { a.item href="/notifications" { div.grow { b { (unread) " new notification" @if unread > 1 { "s" } } span.muted { "Summaries and recommendations" } } (pill("Open", "")) } }
-        @if let Some(sm) = &sleep {
-            div.card.tint { b.tl { "Last night" } p style="margin:.3rem 0 0" { (s(sm, "text")) } p style="margin:.4rem 0 0" { a href="/sleep" { "Details" } } }
-        }
         @if let Some(r) = pending.first() {
             div.card.tint {
                 span.pill.warn { "Recommendation · nothing changes until you approve" }

@@ -2,6 +2,7 @@ mod ai;
 mod coach;
 mod config;
 mod db;
+mod feel;
 mod garmin;
 mod insights;
 mod predict;

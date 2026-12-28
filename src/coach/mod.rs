@@ -77,6 +77,11 @@ pub fn tools() -> Vec<ToolDef> {
             schema: json!({"type":"object","properties":{}}),
         },
         ToolDef {
+            name: "get_sleep_feel",
+            description: "How rested the user said they felt each morning (1 wrecked .. 5 great, plus tags and legs), paired with that night's sleep numbers, and the computed read on what goes with feeling rested. Use for 'why do I feel rested after a short night' questions. Never guess the reasons: report what this returns and say when there are too few check-ins.",
+            schema: json!({"type":"object","properties":{"days":{"type":"integer","minimum":7,"maximum":180}}}),
+        },
+        ToolDef {
             name: "get_gear",
             description: "Gear with kilometres worn and the replace limit.",
             schema: json!({"type":"object","properties":{}}),
@@ -297,6 +302,13 @@ async fn run_tool(st: &AppState, name: &str, a: &Value) -> Result<Value> {
             Value::Array(out)
         }
         "get_schedule" => Value::Array(st.db.week_slots().await?),
+        "get_sleep_feel" => {
+            let days = a["days"].as_i64().unwrap_or(90).clamp(7, 180);
+            let daily = st.db.recent_daily(days).await?;
+            let cis = st.db.checkins(days).await?;
+            let ps = crate::feel::pairs(&daily, &cis);
+            json!({"pairs": ps, "read": crate::feel::read(&ps)})
+        }
         "get_gear" => Value::Array(st.db.gear().await?),
         "recommend_change" => {
             let reasons: Vec<String> = a["reasons"].as_array().map(|r| r.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
@@ -315,9 +327,9 @@ async fn run_tool(st: &AppState, name: &str, a: &Value) -> Result<Value> {
 }
 
 /// Tools an OUTSIDE client may call over MCP: read data and recommend. Nothing that writes (except a pending recommendation).
-pub const OUTSIDE_TOOLS: [&str; 12] = [
+pub const OUTSIDE_TOOLS: [&str; 13] = [
     "run_script", "get_daily_metrics", "get_activities", "get_running_summary", "get_run_detail", "get_readiness", "get_goals",
-    "get_events", "get_aims", "get_schedule", "get_gear", "recommend_change",
+    "get_events", "get_aims", "get_schedule", "get_gear", "get_sleep_feel", "recommend_change",
 ];
 pub fn mcp_tool_list(internal: bool) -> Vec<Value> {
     tools().into_iter().filter(|t| internal || OUTSIDE_TOOLS.contains(&t.name))

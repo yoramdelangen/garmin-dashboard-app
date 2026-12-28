@@ -117,6 +117,22 @@ impl Db {
         Ok(log.iter().take_while(|r| r["pain"].as_i64() == Some(0)).count() as i64)
     }
 
+    // ---- morning check-ins (how rested you feel; paired with the night by date) ----------
+    pub async fn checkin_put(&self, date: &str, rested: i64, legs: Option<&str>, tags: &[String]) -> Result<()> {
+        if !(1..=5).contains(&rested) {
+            bail!("rested must be 1 to 5");
+        }
+        let legs = legs.filter(|l| ["fresh", "okay", "heavy"].contains(l)).map(String::from);
+        let (d, t) = (date.to_string(), serde_json::to_string(tags)?);
+        self.run(move |c| Ok(unit(c.execute(
+            "INSERT INTO checkin (date, rested, legs, tags) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(date) DO UPDATE SET rested = excluded.rested, legs = excluded.legs, tags = excluded.tags",
+            params![d, rested, legs, t])?))).await
+    }
+    /// Newest first.
+    pub async fn checkins(&self, limit: i64) -> Result<Vec<Value>> {
+        self.run(move |c| rows(c, "SELECT date, rested, legs, tags FROM checkin ORDER BY date DESC LIMIT ?1", params![limit])).await
+    }
+
     // ---- gear --------------------------------------------------------------------------
     pub async fn gear_add(&self, name: &str, kind: &str, max_km: f64, start_km: f64, types: &str, start: &str) -> Result<()> {
         let (n, k, t, s) = (name.to_string(), kind.to_string(), types.to_string(), start.to_string());

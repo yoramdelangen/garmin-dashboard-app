@@ -37,6 +37,7 @@ Target: Raspberry Pi (arm64, docker compose, single container). Mobile-first ser
 - Real-Garmin verification, visual check at 390px, Docker build on the Pi.
 
 ## Open items
+Planned work is tracked in `ROADMAP.md` (keep it updated). Older notes:
 - Verify Garmin field names / date param names against real responses and Swagger.
 - Weight, VO2max, body-battery curves, HR zones and per-activity detail endpoints not yet synced.
 - Memory recall is keyword (FTS5) based; consider sqlite-vec embeddings later.
@@ -56,3 +57,10 @@ Target: Raspberry Pi (arm64, docker compose, single container). Mobile-first ser
 - Release: `.github/workflows/release.yml` (source `deploy/release-workflow.yml`) runs only on a published GitHub release or a manual dispatch with a version; it bumps Cargo.toml/Cargo.lock, commits to main, and publishes linux/amd64 only (ARM64 skipped for now) to ghcr.io. No builds on ordinary pushes.
 - PWA icons follow the chosen theme: `scripts/make_icons.py` writes `static/icons/<theme>*.svg` and `static/manifests/<theme>.json` (PNGs are rendered from the SVGs; regenerate when a theme's colours change). The theme boot script in `views.rs` and `static/theme.js` point the manifest, favicon and apple-touch-icon at the current theme. An installed app keeps the icon it was installed with.
 - One page per activity: `/activity/{id}` with linkable tabs (`?tab=laps|feel`, plain links). Run parts live in `web/running.rs` (`run_stats/run_zones/run_intervals/run_laps`); other types use `generic_stats`. `/running/{id}` only redirects. Add new type-specific blocks there, not new pages.
+
+## Morning check-in + sleep & feel (2026-12-28)
+- `migrations/004_checkin.sql`: table `checkin(date, rested 1-5, legs, tags JSON)`, one per morning, SQL in `src/db/features.rs`. Paired by date with that morning's `daily` row.
+- `src/feel.rs` (pure, unit-tested): `pairs`, `read` (Pearson r for hours/HRV/RHR/score/battery + tag effects, needs `NEEDED`=10 synced nights and >=3 nights per tag before claiming anything), `night_message` (personal "Last night" text, works before the night has synced), `together`/`disagree`, `suggestions` (ask box).
+- `src/web/today.rs`: Today parts (night card `#night`, Watch/You/Together row, check-in form, Sleep & feel card with server-rendered SVG scatter, Ask box). POST `/checkin` (plain form -> redirect), POST `/ask` (new chat -> 307 to `/session/{id}/ask`). `static/ask.js` only adds the suggestion dropdown. "Recent workouts" list removed from Today (runs: ask the coach / Activity tab).
+- Coach tool `get_sleep_feel` (also allowed for outside MCP tokens; read-only).
+- Not verified: real Garmin data, a real phone. Smoke activity checks fail on a Monday (demo data has no activity in the current week): pre-existing.

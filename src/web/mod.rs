@@ -3,6 +3,7 @@ mod pages;
 mod pages2;
 mod running;
 mod setup;
+mod today;
 mod views;
 
 use crate::{coach, garmin::sync, predict, state::Shared};
@@ -79,6 +80,8 @@ pub fn router(st: Shared) -> Router {
         .route("/event/{id}", get(pages2::event))
         .route("/event/{id}/pain", post(pages2::event_pain))
         .route("/event/{id}/close", post(pages2::event_close))
+        .route("/checkin", post(today::checkin_post))
+        .route("/ask", post(today::ask_post))
         .route("/sessions", get(pages2::sessions))
         .route("/session/new", post(pages2::session_new))
         .route("/session/{id}", get(pages2::session))
@@ -146,11 +149,11 @@ async fn basic_auth(State(st): State<Shared>, req: Request, next: Next) -> Respo
 
 async fn dashboard(State(st): State<Shared>) -> Res<Markup> {
     let daily = st.db.recent_daily(14).await?;
-    let acts = st.db.recent_activities(8).await?;
     let ready = crate::readiness::compute(&daily);
     if let Err(e) = crate::insights::ensure_recommendation(&st).await { tracing::warn!("recommendation failed: {e:#}"); }
     let extras = pages::home_extras(&st).await?;
-    Ok(views::dashboard(&daily, &acts, st.garmin().configured(), ready, extras))
+    let parts = today::parts(&st, &daily, ready.as_ref().map(|r| r.score as i32)).await?;
+    Ok(views::dashboard(&daily, st.garmin().configured(), ready, extras, parts))
 }
 
 #[derive(Deserialize)]
@@ -168,10 +171,12 @@ async fn sync_now(State(st): State<Shared>) -> Res<Markup> {
     let n = sync::sync_days(&st.garmin(), &st.db, 7).await?;
     if let Err(e) = crate::insights::after_sync(&st).await { tracing::warn!("insights failed: {e:#}"); }
     let daily = st.db.recent_daily(14).await?;
-    let acts = st.db.recent_activities(8).await?;
+    let ready = crate::readiness::compute(&daily).map(|r| r.score as i32);
+    let parts = today::parts(&st, &daily, ready).await?;
     Ok(html! {
         div #toast.toast { "Synced " (n) " days" }
-        (views::dashboard_body(&daily, &acts))
+        (parts.night)
+        (views::dashboard_body(&daily))
     })
 }
 
