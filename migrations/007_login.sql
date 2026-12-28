@@ -15,3 +15,8 @@ CREATE TABLE IF NOT EXISTS passkey (
   created TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
   last_used TEXT
 );
+-- One-time recovery codes for two-step verification (only hashes).
+CREATE TABLE IF NOT EXISTS recovery_code (
+  hash TEXT PRIMARY KEY,
+  created TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+);

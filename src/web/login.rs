@@ -60,6 +60,10 @@ pub async fn allowed(st: &Shared, headers: &HeaderMap, user: &str, pass: &str) -
             return true;
         }
     }
+    // With two-step verification on, a bare password must not be enough.
+    if super::twofa::enabled(st).await {
+        return false;
+    }
     if let Some(b) = headers.get(header::AUTHORIZATION).and_then(|h| h.to_str().ok()).and_then(|h| h.strip_prefix("Basic ")) {
         if let Ok(raw) = base64::engine::general_purpose::STANDARD.decode(b.trim()) {
             if let Ok(s) = String::from_utf8(raw) {
@@ -144,6 +148,82 @@ fn form_page(next: &str, err: Option<&str>, notice: Option<&str>) -> Markup {
     })
 }
 
+fn code_page(pending: &str, next: &str, err: Option<&str>) -> Markup {
+    views::bare("Verification code", html! {
+        div.login {
+            h1 { "Two-step verification" }
+            p.muted { "Enter the 6-digit code from your authenticator app, or one of your recovery codes." }
+            @if let Some(e) = err { div.error role="alert" { (e) } }
+            form.stack method="post" action="/login/2fa" {
+                input type="hidden" name="pending" value=(pending);
+                input type="hidden" name="next" value=(next);
+                input type="text" name="code" inputmode="text" autocomplete="one-time-code" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="14" required autofocus enterkeyhint="go";
+                button.btn.full { "Verify" }
+            }
+            a.muted href="/login" { "Start over" }
+        }
+    })
+}
+
+/// Passed the password, waiting for the code: token hash -> (when, wrong tries). 5 minutes, 5 tries.
+fn pending() -> &'static Mutex<HashMap<String, (Instant, u32)>> {
+    static P: OnceLock<Mutex<HashMap<String, (Instant, u32)>>> = OnceLock::new();
+    P.get_or_init(|| Mutex::new(HashMap::new()))
+}
+fn new_pending() -> Option<String> {
+    let mut raw = [0u8; 24];
+    getrandom::getrandom(&mut raw).ok()?;
+    let t = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(raw);
+    let mut m = pending().lock().ok()?;
+    m.retain(|_, (at, _)| at.elapsed() < Duration::from_secs(300));
+    if m.len() > 50 {
+        return None;
+    }
+    m.insert(hex(&sha(&t)), (Instant::now(), 0));
+    Some(t)
+}
+
+#[derive(Deserialize)]
+pub struct CodeLogin {
+    pending: String,
+    code: String,
+    next: Option<String>,
+}
+pub async fn submit_code(State(st): State<Shared>, headers: HeaderMap, Form(f): Form<CodeLogin>) -> Response {
+    let next = safe_next(f.next.as_deref().unwrap_or("/"));
+    let who = client(&headers);
+    let key = hex(&sha(&f.pending));
+    let live = pending().lock().ok().is_some_and(|m| m.get(&key).is_some_and(|(at, n)| at.elapsed() < Duration::from_secs(300) && *n < 5));
+    if !live || locked_out(&who).is_some() {
+        return (StatusCode::UNAUTHORIZED, form_page(&next, Some("That sign-in expired. Enter your password again."), None)).into_response();
+    }
+    if !super::twofa::verify(&st, &f.code).await {
+        note_fail(&who);
+        if let Ok(mut m) = pending().lock() {
+            if let Some(e) = m.get_mut(&key) {
+                e.1 += 1;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        return (StatusCode::UNAUTHORIZED, code_page(&f.pending, &next, Some("That code is not right."))).into_response();
+    }
+    if let Ok(mut m) = pending().lock() {
+        m.remove(&key);
+    }
+    clear_fails(&who);
+    match issue(&st, &headers).await {
+        Ok(c) => {
+            let mut r = Redirect::to(&next).into_response();
+            r.headers_mut().append(header::SET_COOKIE, c);
+            r
+        }
+        Err(e) => {
+            tracing::error!("could not start a session: {e:#}");
+            (StatusCode::INTERNAL_SERVER_ERROR, form_page(&next, Some("Could not sign in, see the server log."), None)).into_response()
+        }
+    }
+}
+
 pub async fn page(State(st): State<Shared>, Query(q): Query<NextQ>) -> Response {
     if st.auth().is_none() {
         return Redirect::to("/setup").into_response();
@@ -170,6 +250,13 @@ pub async fn submit(State(st): State<Shared>, headers: HeaderMap, Form(f): Form<
         note_fail(&who);
         tokio::time::sleep(Duration::from_millis(800)).await; // slows guessing down
         return (StatusCode::UNAUTHORIZED, [(header::CACHE_CONTROL, "no-store")], form_page(&next, Some("That password is not right."), None)).into_response();
+    }
+    if super::twofa::enabled(&st).await {
+        // Password is right; the code is the second step. Failures so far are not forgiven until it passes.
+        return match new_pending() {
+            Some(p) => ([(header::CACHE_CONTROL, "no-store")], code_page(&p, &next, None)).into_response(),
+            None => (StatusCode::TOO_MANY_REQUESTS, form_page(&next, Some("Try again in a moment."), None)).into_response(),
+        };
     }
     clear_fails(&who);
     match issue(&st, &headers).await {

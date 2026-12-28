@@ -423,7 +423,7 @@ fn toggle(name: &str, label: &str, sub: &str, on: bool) -> Markup {
         label.item.toggle { div.grow { b { (label) } span.muted { (sub) } } input type="checkbox" name=(name) checked[on] style="width:28px;min-height:28px"; }
     }
 }
-pub async fn settings(State(st): State<Shared>) -> Res<Markup> {
+pub async fn settings(State(st): State<Shared>, axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String, String>>) -> Res<Markup> {
     let g = |k: &'static str, d: bool| { let st = st.clone(); async move { st.db.setting_get(k).await.ok().flatten().map(|v| v == "1").unwrap_or(d) } };
     let (n1, n2, n3) = (g("notify_morning", true).await, g("notify_reco", true).await, g("notify_gear", false).await);
     let mcp = g("mcp_enabled", false).await;
@@ -431,6 +431,9 @@ pub async fn settings(State(st): State<Shared>) -> Res<Markup> {
     let provider = st.cfg().ai_provider.unwrap_or_else(|| "anthropic".into());
     let models: Vec<String> = st.db.setting_get(&format!("models_{provider}")).await?.map(|x| x.lines().filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default();
     let signed = st.db.login_count().await.unwrap_or(0);
+    let twofa = super::twofa::enabled(&st).await;
+    let recovery = st.db.recovery_count().await.unwrap_or(0);
+    let twofa_bad = q.get("twofa").is_some_and(|v| v == "bad");
     let passkeys = st.db.passkey_list().await.unwrap_or_default();
     Ok(layout("Settings", "more", html! {
         (header("Settings", "", Some("/more")))
@@ -481,6 +484,22 @@ pub async fn settings(State(st): State<Shared>) -> Res<Markup> {
                 button.btn.full #pkaddbtn type="button" { "Add a passkey on this device" }
             }
             p.muted #pkmsg role="status" { "Passkeys need an https address (or localhost)." }
+            h3 { "Two-step verification" }
+            @if twofa {
+                p.muted { "On. You need a code from your authenticator app after the password. " (recovery) " recovery code(s) left." }
+                @if twofa_bad { div.error role="alert" { "That code is not right." } }
+                form.stack method="post" action="/2fa/codes" {
+                    input type="text" name="code" inputmode="text" autocomplete="one-time-code" placeholder="Code from the app" maxlength="14" required;
+                    button.btn.ghost.full { "Make new recovery codes" }
+                }
+                form.stack method="post" action="/2fa/disable" onsubmit="return confirm('Turn off two-step verification?')" {
+                    input type="text" name="code" inputmode="text" autocomplete="one-time-code" placeholder="Code from the app" maxlength="14" required;
+                    button.btn.ghost.full { "Turn off" }
+                }
+            } @else {
+                p.muted { "Ask for a code from an authenticator app after the password." }
+                form method="post" action="/2fa/start" { button.btn.ghost.full { "Set up an authenticator app" } }
+            }
             form method="post" action="/login/device" { button.btn.ghost.full { "Sign in another device with a QR code" } }
             script src="/static/passkey.js" defer {}
             form method="post" action="/logout" { button.btn.ghost.full { "Sign out" } }

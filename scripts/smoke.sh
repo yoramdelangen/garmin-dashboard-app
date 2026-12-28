@@ -57,6 +57,41 @@ check "signed-out cookie no longer works" 303 "$(code -b $DIR/jar2 $B/setup)"
 check "other device is still in" 200 "$(code -b $J $B/setup)"
 check "sign out everywhere" 303 "$(code -b $J -X POST $B/logout -d 'all=1')"
 check "everyone is out" 303 "$(code -b $J $B/setup)"
+# --- two-step verification (TOTP + recovery codes)
+totp() { python3 - "$1" "${2:-0}" <<'PY'
+import sys,base64,hmac,hashlib,struct,time
+k=sys.argv[1]; k+="="*(-len(k)%8)
+key=base64.b32decode(k); step=int(time.time()+int(sys.argv[2]))//30
+h=hmac.new(key,struct.pack(">Q",step),hashlib.sha1).digest(); o=h[19]&15
+print("%06d"%((struct.unpack(">I",h[o:o+4])[0]&0x7fffffff)%1000000))
+PY
+}
+check "2FA setup page" 200 "$(code $A -X POST $B/2fa/start)"
+KEY=$(grep -oE 'class="break">[A-Z2-7]+' "$DIR/out.html" | head -1 | sed 's/.*>//')
+[ -n "$KEY" ] && echo "ok   2FA key shown" || { echo "FAIL 2FA key"; fail=1; }
+check "wrong code does not turn it on" 200 "$(code $A -X POST $B/2fa/enable -d 'code=000000')"
+grep -q "not right" "$DIR/out.html" && echo "ok   wrong setup code message" || { echo "FAIL wrong setup code"; fail=1; }
+check "right code turns it on" 200 "$(code $A -X POST $B/2fa/enable -d "code=$(totp $KEY)")"
+RC=$(grep -oE '<code>[a-z0-9]{5}-[a-z0-9]{5}</code>' "$DIR/out.html" | sed 's/<[^>]*>//g')
+[ "$(echo "$RC" | wc -l | tr -d ' ')" = 8 ] && echo "ok   8 recovery codes" || { echo "FAIL recovery codes"; fail=1; }
+R1=$(echo "$RC" | sed -n 1p); R2=$(echo "$RC" | sed -n 2p)
+check "Basic alone no longer enough" 303 "$(code $A $B/settings)"
+check "password step asks for a code" 200 "$(code -X POST $B/login -d 'password=supersecret1&next=/')"
+grep -q "Two-step verification" "$DIR/out.html" && echo "ok   code step shown" || { echo "FAIL code step"; fail=1; }
+PEND=$(grep -oE 'name="pending" value="[^"]+"' "$DIR/out.html" | sed 's/.*value="//;s/"//')
+check "wrong code refused" 401 "$(code -X POST $B/login/2fa -d "pending=$PEND&code=123456&next=/")"
+check "forged pending refused" 401 "$(code -X POST $B/login/2fa -d "pending=nope&code=$(totp $KEY 30)&next=/")"
+check "right code signs in" 303 "$(code -c $DIR/jar3 -X POST $B/login/2fa -d "pending=$PEND&code=$(totp $KEY 30)&next=/")"
+check "signed in with 2FA" 200 "$(code -b $DIR/jar3 $B/settings)"
+check "a used code cannot be replayed" 401 "$(code -X POST $B/login/2fa -d "pending=$PEND&code=$(totp $KEY 30)&next=/")"
+PEND=$(curl -s -X POST $B/login -d 'password=supersecret1&next=/' | grep -oE 'name="pending" value="[^"]+"' | sed 's/.*value="//;s/"//')
+check "recovery code signs in" 303 "$(code -X POST $B/login/2fa -d "pending=$PEND&code=$R1&next=/")"
+PEND=$(curl -s -X POST $B/login -d 'password=supersecret1&next=/' | grep -oE 'name="pending" value="[^"]+"' | sed 's/.*value="//;s/"//')
+check "recovery code works once" 401 "$(code -X POST $B/login/2fa -d "pending=$PEND&code=$R1&next=/")"
+check "turn off needs a valid code" 303 "$(code -D $DIR/h -b $DIR/jar3 -X POST $B/2fa/disable -d 'code=111111')"
+grep -qi "twofa=bad" "$DIR/h" && echo "ok   bad code refused" || { echo "FAIL disable with bad code"; fail=1; }
+check "turn off with a recovery code" 303 "$(code -b $DIR/jar3 -X POST $B/2fa/disable -d "code=$R2")"
+check "Basic works again when off" 200 "$(code $A $B/settings)"
 for p in / /activity /sleep /notifications /more /memory /schedule /library /exercises /goals "/goals/plan?dist=10&target=45:00&weeks=12" /zones /gear /events /events/new /sessions /settings /running /plans /setup /static/app.css; do
   check "GET $p" 200 "$(code $A -L "$B$p")"
 done

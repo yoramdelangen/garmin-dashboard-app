@@ -170,6 +170,10 @@ pub async fn login_verify(State(st): State<Shared>, headers: HeaderMap, Json(a):
     if ad[..32] != Sha256::digest(rp.as_bytes())[..] || ad[32] & 1 == 0 {
         return bad(); // wrong site, or no user presence
     }
+    // A passkey that did not check who you are (no PIN, face or fingerprint) is only one factor.
+    if ad[32] & 4 == 0 && super::twofa::enabled(&st).await {
+        return err(StatusCode::UNAUTHORIZED, "Two-step verification is on: use a passkey that asks for your fingerprint, face or PIN, or use your password and code.");
+    }
     let Ok(Some((pk, last))) = st.db.passkey_get(B64.encode(&id)).await else { return bad() };
     let Some(key) = dec(&pk).and_then(|s| key_from_spki(&s)) else { return bad() };
     let Ok(sig) = Signature::from_der(&sig) else { return bad() };

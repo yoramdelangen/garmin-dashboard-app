@@ -1,6 +1,7 @@
 mod changelog;
 mod login;
 mod passkey;
+mod twofa;
 mod md;
 mod organise;
 mod pages;
@@ -125,6 +126,11 @@ pub fn router(st: Shared) -> Router {
         .route("/setup/demo", post(setup::demo))
         .route("/login", get(login::page).post(login::submit))
         .route("/logout", post(login::logout))
+        .route("/login/2fa", post(login::submit_code))
+        .route("/2fa/start", post(twofa::start))
+        .route("/2fa/enable", post(twofa::enable))
+        .route("/2fa/disable", post(twofa::disable))
+        .route("/2fa/codes", post(twofa::new_codes))
         .route("/login/device", post(login::device))
         .route("/login/link/{token}", get(login::link_page))
         .route("/login/link", post(login::link_use))
@@ -145,7 +151,7 @@ pub fn router(st: Shared) -> Router {
 async fn require_login(State(st): State<Shared>, req: Request, next: Next) -> Response {
     let path = req.uri().path().to_string();
     // /mcp has its own bearer token; /static holds only the public look of the app (needed by the sign-in page).
-    if path == "/healthz" || path == "/mcp" || path == "/login" || path.starts_with("/login/link") || path.starts_with("/passkey/login/") || path.starts_with("/static/") {
+    if path == "/healthz" || path == "/mcp" || path == "/login" || path == "/login/2fa" || path.starts_with("/login/link") || path.starts_with("/passkey/login/") || path.starts_with("/static/") {
         return next.run(req).await;
     }
     // Fail closed: stored secrets can't be decrypted, so never expose the open first-run wizard.

@@ -128,3 +128,24 @@ impl Db {
         .await
     }
 }
+
+impl Db {
+    /// Replaces all recovery codes with these hashes.
+    pub async fn recovery_set(&self, hashes: Vec<String>) -> Result<()> {
+        self.run(move |c| {
+            c.execute("DELETE FROM recovery_code", [])?;
+            for h in hashes {
+                c.execute("INSERT OR IGNORE INTO recovery_code (hash) VALUES (?1)", params![h])?;
+            }
+            Ok(())
+        })
+        .await
+    }
+    /// True (and the code is gone) when this hash is an unused recovery code.
+    pub async fn recovery_use(&self, hash: String) -> Result<bool> {
+        self.run(move |c| Ok(c.execute("DELETE FROM recovery_code WHERE hash = ?1", params![hash])? == 1)).await
+    }
+    pub async fn recovery_count(&self) -> Result<i64> {
+        self.run(|c| Ok(c.query_row("SELECT COUNT(*) FROM recovery_code", [], |r| r.get(0))?)).await
+    }
+}
