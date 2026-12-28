@@ -1,4 +1,6 @@
 mod changelog;
+mod login;
+mod passkey;
 mod md;
 mod organise;
 mod pages;
@@ -17,7 +19,6 @@ use axum::{
     routing::{get, post},
     Router,
 };
-use base64::Engine;
 use maud::{html, Markup};
 use serde::Deserialize;
 use serde_json::Value;
@@ -122,18 +123,29 @@ pub fn router(st: Shared) -> Router {
         .route("/setup/ai/skip", post(setup::ai_skip))
         .route("/setup/finish", post(setup::finish))
         .route("/setup/demo", post(setup::demo))
+        .route("/login", get(login::page).post(login::submit))
+        .route("/logout", post(login::logout))
+        .route("/login/device", post(login::device))
+        .route("/login/link/{token}", get(login::link_page))
+        .route("/login/link", post(login::link_use))
+        .route("/passkey/register/options", post(passkey::register_options))
+        .route("/passkey/register/finish", post(passkey::register_finish))
+        .route("/passkey/delete", post(passkey::delete))
+        .route("/passkey/login/options", post(passkey::login_options))
+        .route("/passkey/login/verify", post(passkey::login_verify))
         .route("/healthz", get(|| async { "ok" }))
         .nest_service("/static", ServeDir::new("static"))
         .layer(middleware::from_fn(datastar_sse))
-        .layer(middleware::from_fn_with_state(st.clone(), basic_auth))
+        .layer(middleware::from_fn_with_state(st.clone(), require_login))
         .layer(CompressionLayer::new())
         .layer(TraceLayer::new_for_http())
         .with_state(st)
 }
 
-async fn basic_auth(State(st): State<Shared>, req: Request, next: Next) -> Response {
+async fn require_login(State(st): State<Shared>, req: Request, next: Next) -> Response {
     let path = req.uri().path().to_string();
-    if path == "/healthz" || path == "/mcp" {
+    // /mcp has its own bearer token; /static holds only the public look of the app (needed by the sign-in page).
+    if path == "/healthz" || path == "/mcp" || path == "/login" || path.starts_with("/login/link") || path.starts_with("/passkey/login/") || path.starts_with("/static/") {
         return next.run(req).await;
     }
     // Fail closed: stored secrets can't be decrypted, so never expose the open first-run wizard.
@@ -145,12 +157,10 @@ async fn basic_auth(State(st): State<Shared>, req: Request, next: Next) -> Respo
         )
             .into_response();
     }
-    // Dashboard login. Until a password exists (first run) only the setup wizard is reachable.
+    // Until a password exists (first run) only the setup wizard is reachable, without signing in.
     if let Some((u, p)) = st.auth() {
-        let expected = format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(format!("{u}:{p}")));
-        let ok = req.headers().get(header::AUTHORIZATION).and_then(|h| h.to_str().ok()) == Some(expected.as_str());
-        if !ok {
-            return (StatusCode::UNAUTHORIZED, [(header::WWW_AUTHENTICATE, "Basic realm=\"coach\"")], "auth required").into_response();
+        if !login::allowed(&st, req.headers(), &u, &p).await {
+            return not_signed_in(&req);
         }
     }
     // First run: send everything to the setup wizard.
@@ -158,6 +168,29 @@ async fn basic_auth(State(st): State<Shared>, req: Request, next: Next) -> Respo
         return axum::response::Redirect::to("/setup").into_response();
     }
     next.run(req).await
+}
+
+/// Browsers go to the sign-in page; Datastar requests are told to navigate there; anything else gets a plain 401.
+fn not_signed_in(req: &Request) -> Response {
+    let wants_page = req.method() == axum::http::Method::GET;
+    let to = if wants_page {
+        let pq = req.uri().path_and_query().map(|x| x.as_str()).unwrap_or("/");
+        format!("/login?next={}", pages2::urlenc(pq))
+    } else {
+        "/login".to_string()
+    };
+    if req.headers().contains_key("datastar-request") {
+        let loc = serde_json::to_string(&to).unwrap_or_default();
+        return Response::builder()
+            .header(header::CONTENT_TYPE, "text/event-stream")
+            .header(header::CACHE_CONTROL, "no-cache")
+            .body(axum::body::Body::from(format!("event: datastar-patch-elements\ndata: mode append\ndata: selector body\ndata: elements <script>location.assign({loc})</script>\n\n")))
+            .unwrap();
+    }
+    if wants_page {
+        return axum::response::Redirect::to(&to).into_response();
+    }
+    (StatusCode::UNAUTHORIZED, "sign in required").into_response()
 }
 
 async fn dashboard(State(st): State<Shared>) -> Res<Markup> {
@@ -268,10 +301,15 @@ async fn datastar_sse(req: Request, next: Next) -> Response {
             .body(axum::body::Body::from(data))
             .unwrap()
     };
+    let cookies: Vec<_> = res.headers().get_all(header::SET_COOKIE).iter().cloned().collect();
     if res.status().is_redirection() {
         if let Some(loc) = res.headers().get(header::LOCATION).and_then(|v| v.to_str().ok()) {
             let loc = serde_json::to_string(loc).unwrap_or_default();
-            return sse(format!("event: datastar-patch-elements\ndata: mode append\ndata: selector body\ndata: elements <script>location.assign({loc})</script>\n\n"));
+            let mut out = sse(format!("event: datastar-patch-elements\ndata: mode append\ndata: selector body\ndata: elements <script>location.assign({loc})</script>\n\n"));
+            for c in cookies {
+                out.headers_mut().append(header::SET_COOKIE, c); // keep a sign-in cookie set by the redirecting handler
+            }
+            return out;
         }
     }
     let is_html = res.status().is_success() && res.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|t| t.starts_with("text/html"));

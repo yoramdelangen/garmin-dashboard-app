@@ -430,6 +430,8 @@ pub async fn settings(State(st): State<Shared>) -> Res<Markup> {
     let sm = st.db.setting_get("summary_model").await?.unwrap_or_default();
     let provider = st.cfg().ai_provider.unwrap_or_else(|| "anthropic".into());
     let models: Vec<String> = st.db.setting_get(&format!("models_{provider}")).await?.map(|x| x.lines().filter(|l| !l.is_empty()).map(String::from).collect()).unwrap_or_default();
+    let signed = st.db.login_count().await.unwrap_or(0);
+    let passkeys = st.db.passkey_list().await.unwrap_or_default();
     Ok(layout("Settings", "more", html! {
         (header("Settings", "", Some("/more")))
         (row("/setup", "AI and Garmin", &format!("Garmin {} · AI {}", if st.garmin().configured() { "connected" } else { "not connected" }, if st.llm().is_some() { "connected" } else { "off" }), html!{}))
@@ -464,6 +466,25 @@ pub async fn settings(State(st): State<Shared>) -> Res<Markup> {
             button.btn.full #pushbtn type="button" style="display:none" { "Turn on for this device" }
             form method="post" action="/push/test" { button.btn.ghost.full { "Send a test" } }
             p.muted { "iPhone: add the app to your Home Screen first (Share, Add to Home Screen)." }
+        }
+        section.card #signin {
+            h2 { "Sign-in" }
+            p.muted { "You stay signed in on this device for " (crate::db::LOGIN_DAYS) " days after you last open the app. " (signed) " active sign-in(s) in total." }
+            @for k in &passkeys {
+                div.pk {
+                    div { b { (k["name"].as_str().unwrap_or("Passkey")) } br; span.muted { "Added " (k["created"].as_str().unwrap_or("").get(..10).unwrap_or("")) @if let Some(l) = k["last_used"].as_str() { " · used " (l.get(..10).unwrap_or("")) } } }
+                    form method="post" action="/passkey/delete" onsubmit="return confirm('Remove this passkey?')" { input type="hidden" name="id" value=(k["id"].as_str().unwrap_or("")); button.btn.ghost { "Remove" } }
+                }
+            }
+            div #pkadd hidden {
+                input #pkname type="text" placeholder="Name, e.g. iPhone" maxlength="40";
+                button.btn.full #pkaddbtn type="button" { "Add a passkey on this device" }
+            }
+            p.muted #pkmsg role="status" { "Passkeys need an https address (or localhost)." }
+            form method="post" action="/login/device" { button.btn.ghost.full { "Sign in another device with a QR code" } }
+            script src="/static/passkey.js" defer {}
+            form method="post" action="/logout" { button.btn.ghost.full { "Sign out" } }
+            form method="post" action="/logout" { input type="hidden" name="all" value="1"; button.btn.ghost.full { "Sign out on all devices" } }
         }
         script src="/static/push.js" defer {}
         @if mcp { form method="post" action="/settings/mcp-token" { button.btn.ghost.full { "Create a new outside-access token" } } }

@@ -63,7 +63,7 @@ async fn wizard(st: &Shared, flash: Flash) -> Markup {
                     p.muted { "Login is active (user " b { "coach" } ")." }
                 } @else {
                     form.stack data-on:submit="@post('/setup/password', {contentType: 'form'})" {
-                        p.muted { "Choose a password (min 8 characters). Your browser will ask for it next: user " b { "coach" } "." }
+                        p.muted { "Choose a password (min 8 characters). You will use it to sign in on every device." }
                         input type="password" name="password" placeholder="Password" minlength="8" autocomplete="new-password" required;
                         input type="password" name="confirm" placeholder="Repeat password" minlength="8" autocomplete="new-password" required;
                         button.btn.full { "Continue" }
@@ -169,7 +169,7 @@ pub struct PwForm {
     password: String,
     confirm: String,
 }
-pub async fn password(State(st): State<Shared>, Form(f): Form<PwForm>) -> Res<Response> {
+pub async fn password(State(st): State<Shared>, headers: axum::http::HeaderMap, Form(f): Form<PwForm>) -> Res<Response> {
     if st.auth().is_some() {
         return Ok(fail(&st, "A password is already set.").await?.into_response());
     }
@@ -178,8 +178,10 @@ pub async fn password(State(st): State<Shared>, Form(f): Form<PwForm>) -> Res<Re
     }
     st.put_secret("app_pass", &f.password).await?;
     st.reload().await?;
-    // The browser will now be challenged for the new login.
-    Ok(([("HX-Redirect", "/setup")], "").into_response())
+    // Sign this browser in straight away.
+    let mut r = axum::response::Redirect::to("/setup").into_response();
+    r.headers_mut().append(axum::http::header::SET_COOKIE, super::login::issue(&st, &headers).await?);
+    Ok(r)
 }
 
 #[derive(Deserialize)]

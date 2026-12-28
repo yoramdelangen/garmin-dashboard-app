@@ -19,12 +19,44 @@ check "first visit redirects to setup" 303 "$(code $B/)"
 grep -q "Your Garmin coach" <(curl -s $B/setup) && echo "ok   setup page shows the simple welcome" || { echo "FAIL setup welcome"; fail=1; }
 check "short password rejected (stays on setup)" 200 "$(code -X POST $B/setup/password -d 'password=short&confirm=short')"
 grep -q "at least 8" "$DIR/out.html" && echo "ok   short password message" || { echo "FAIL short password message"; fail=1; }
-check "password saved" 200 "$(code -X POST $B/setup/password -d 'password=supersecret1&confirm=supersecret1')"
+check "password saved, browser signed in" 303 "$(code -X POST $B/setup/password -d 'password=supersecret1&confirm=supersecret1')"
 A="-u coach:supersecret1"
-check "login required afterwards" 401 "$(code $B/setup)"
+check "login required afterwards (browser goes to the sign-in page)" 303 "$(code $B/setup)"
+curl -s -D "$DIR/h" -o /dev/null $B/setup; grep -qi "^location: /login?next=%2Fsetup" "$DIR/h" && echo "ok   redirect keeps where you were going" || { echo "FAIL login next"; fail=1; }
+grep -qi "www-authenticate" "$DIR/h" && { echo "FAIL browser must not get a Basic prompt"; fail=1; } || echo "ok   no Basic prompt"
+check "scripts without credentials get 401" 401 "$(code -X POST $B/sync)"
+check "datastar request is told to go to the sign-in page" 200 "$(code -H 'datastar-request: true' -X POST $B/sync)"
+grep -q "location.assign" "$DIR/out.html" && echo "ok   datastar redirect to sign-in" || { echo "FAIL datastar redirect"; fail=1; }
+check "sign-in page" 200 "$(code $B/login)"
+grep -q 'name="password"' "$DIR/out.html" && echo "ok   sign-in form" || { echo "FAIL sign-in form"; fail=1; }
+check "wrong password" 401 "$(code -X POST $B/login -d 'password=nope&next=/')"
+grep -q "not right" "$DIR/out.html" && echo "ok   wrong password message" || { echo "FAIL wrong password message"; fail=1; }
+J="$DIR/jar"
+check "right password signs in" 303 "$(code -c $J -X POST $B/login -d 'password=supersecret1&next=/more')"
+grep -q "coach_session" $J && grep -q "HttpOnly" $J && echo "ok   session cookie is HttpOnly" || { echo "FAIL session cookie"; fail=1; }
+check "cookie opens the app" 200 "$(code -b $J $B/setup)"
+check "evil next is ignored" 303 "$(code -D $DIR/h -X POST $B/login -d 'password=supersecret1&next=//evil.example')"
+tr -d "\r" < "$DIR/h" | grep -qi "^location: /$" && echo "ok   open redirect blocked" || { echo "FAIL open redirect"; fail=1; }
 check "wrong Garmin key is refused, nothing stored" 200 "$(code $A -X POST $B/setup/garmin -d 'key=not-a-real-key-123456')"
 grep -q "Garmin rejected\|valid key" "$DIR/out.html" && echo "ok   bad key message" || { echo "FAIL bad key message"; fail=1; }
 check "sample data" 200 "$(code $A -X POST $B/setup/demo)"
+check "sign-in-another-device page" 200 "$(code -b $J -X POST $B/login/device)"
+grep -q "<svg" "$DIR/out.html" && echo "ok   QR code drawn" || { echo "FAIL QR"; fail=1; }
+LINK=$(grep -oE '/login/link/[A-Za-z0-9_-]+' "$DIR/out.html" | head -1)
+check "link page asks first" 200 "$(code $B$LINK)"
+TOK=${LINK#/login/link/}
+check "one-time link signs the other device in" 303 "$(code -c $DIR/jar2 -X POST $B/login/link -d "token=$TOK")"
+check "that device is in" 200 "$(code -b $DIR/jar2 $B/setup)"
+check "link works only once" 401 "$(code -X POST $B/login/link -d "token=$TOK")"
+check "passkey options need sign-in" 401 "$(code -X POST $B/passkey/register/options)"
+check "passkey options when signed in" 200 "$(code -b $J -X POST $B/passkey/register/options)"
+check "passkey sign-in options are public" 200 "$(code -X POST $B/passkey/login/options)"
+check "forged passkey sign-in refused" 401 "$(code -X POST $B/passkey/login/verify -H 'content-type: application/json' -d '{"id":"AAAA","authenticatorData":"AAAA","clientDataJSON":"AAAA","signature":"AAAA"}')"
+check "sign out" 303 "$(code -b $DIR/jar2 -c $DIR/jar2 -X POST $B/logout -d "")"
+check "signed-out cookie no longer works" 303 "$(code -b $DIR/jar2 $B/setup)"
+check "other device is still in" 200 "$(code -b $J $B/setup)"
+check "sign out everywhere" 303 "$(code -b $J -X POST $B/logout -d 'all=1')"
+check "everyone is out" 303 "$(code -b $J $B/setup)"
 for p in / /activity /sleep /notifications /more /memory /schedule /library /exercises /goals "/goals/plan?dist=10&target=45:00&weeks=12" /zones /gear /events /events/new /sessions /settings /running /plans /setup /static/app.css; do
   check "GET $p" 200 "$(code $A -L "$B$p")"
 done

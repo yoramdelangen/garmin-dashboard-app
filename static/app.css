@@ -310,3 +310,17 @@ details.tagcard>*+*{margin-top:10px}
 
 .changelog h3{font-size:.78rem;text-transform:uppercase;letter-spacing:.05em;margin:1em 0 .3em;opacity:.65}
 .changelog p{margin:.4em 0}.changelog ul{margin:.3em 0;padding-left:1.2em}.changelog li{margin:.25em 0}
+
+/* sign-in page */
+body.bare{padding:0!important}
+main.bare{display:grid;place-items:center;min-height:100dvh;max-width:none;padding:24px 20px;animation:none}
+.login{width:100%;max-width:360px;text-align:center}
+.login h1{margin:.4rem 0 .2rem}
+.login .logo.big{display:inline-grid;place-items:center;width:56px;height:56px;border-radius:16px;background:var(--acct);color:#fff}
+.login .logo.big svg{width:30px;height:30px}
+.login .stack{text-align:left;margin-top:18px}
+.login .error{text-align:left;margin:12px 0}
+.login .okmsg{color:var(--mut);margin:12px 0}
+.qr{display:grid;place-items:center;margin:12px 0}.qr svg{width:min(260px,70vw);height:auto;border-radius:12px;background:#fff}
+.pk{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.pk form{margin:0}code.break{word-break:break-all}

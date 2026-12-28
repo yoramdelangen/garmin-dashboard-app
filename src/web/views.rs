@@ -14,32 +14,50 @@ const ICONS: [(&str, &str); 5] = [
     ("more", "<path d=\"M4 7h16M4 12h16M4 17h10\"/>"),
 ];
 
+/// Shared <head> for every page.
+fn head(title: &str) -> Markup {
+    html! {
+        head {
+                    meta charset="utf-8";
+                    meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover";
+                    meta name="color-scheme" content="light dark";
+                    meta name="theme-color" content="#F4F5F2" media="(prefers-color-scheme: light)";
+                    meta name="theme-color" content="#0E1412" media="(prefers-color-scheme: dark)";
+                    link rel="manifest" href="/static/manifest.json" crossorigin="use-credentials";
+                    link rel="icon" href="/static/icon-192.png";
+                    link rel="apple-touch-icon" href="/static/icon-192.png";
+                    meta name="apple-mobile-web-app-capable" content="yes";
+                    script { (maud::PreEscaped(THEME_BOOT)) }
+                    link rel="stylesheet" href="/static/app.css";
+                    link rel="stylesheet" href="/static/themes.css";
+                    script src="/static/theme.js" defer {}
+                    script type="module" src="/static/datastar.js" {}
+                    script src="/static/busy.js" defer {}
+                    script src="/static/chat.js" defer {}
+                    script src="/static/ask.js" defer {}
+                    title { (title) " · Coach" }
+        }
+    }
+}
+
+/// A page without the app navigation (sign-in).
+pub(crate) fn bare(title: &str, body: Markup) -> Markup {
+    html! {
+        (DOCTYPE)
+        html lang="en" {
+            (head(title))
+            body.bare { main.bare { (body) } }
+        }
+    }
+}
+
 pub(crate) fn layout(title: &str, active: &str, body: Markup) -> Markup {
     let nav = [("/", "Today", "today"), ("/activity", "Activity", "activity"), ("/coach", "Coach", "coach"), ("/schedule", "Plan", "schedule"), ("/more", "More", "more")];
     let active = match active { "running" => "activity", "plans" | "goals" | "setup" => "more", a => a };
     html! {
         (DOCTYPE)
         html lang="en" {
-            head {
-                meta charset="utf-8";
-                meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover";
-                meta name="color-scheme" content="light dark";
-                meta name="theme-color" content="#F4F5F2" media="(prefers-color-scheme: light)";
-                meta name="theme-color" content="#0E1412" media="(prefers-color-scheme: dark)";
-                link rel="manifest" href="/static/manifest.json" crossorigin="use-credentials";
-                link rel="icon" href="/static/icon-192.png";
-                link rel="apple-touch-icon" href="/static/icon-192.png";
-                meta name="apple-mobile-web-app-capable" content="yes";
-                script { (maud::PreEscaped(THEME_BOOT)) }
-                link rel="stylesheet" href="/static/app.css";
-                link rel="stylesheet" href="/static/themes.css";
-                script src="/static/theme.js" defer {}
-                script type="module" src="/static/datastar.js" {}
-                script src="/static/busy.js" defer {}
-                script src="/static/chat.js" defer {}
-                script src="/static/ask.js" defer {}
-                title { (title) " · Coach" }
-            }
+            (head(title))
             body {
                 main { (body) }
                 nav.tabs {

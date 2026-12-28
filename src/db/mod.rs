@@ -5,6 +5,8 @@ use anyhow::{anyhow, bail, Result};
 use rusqlite::{params, params_from_iter, types::Value as Sql, types::ValueRef, Connection};
 use serde_json::{json, Map, Value};
 mod features;
+mod login;
+pub use login::LOGIN_DAYS;
 mod organise;
 pub use organise::TAG_COLORS;
 use std::{
@@ -96,6 +98,7 @@ impl Db {
             c.execute_batch(include_str!("../../migrations/004_checkin.sql"))?;
             c.execute_batch(include_str!("../../migrations/005_sleep_detail.sql"))?;
             c.execute_batch(include_str!("../../migrations/006_session_organise.sql"))?;
+            c.execute_batch(include_str!("../../migrations/007_login.sql"))?;
             lock_down(&path);
             Ok(Self { conn: Arc::new(Mutex::new(c)) })
         })
