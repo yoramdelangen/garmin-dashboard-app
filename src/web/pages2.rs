@@ -775,6 +775,7 @@ pub(crate) fn build_id() -> &'static str {
         walk(std::path::Path::new("static"), &mut files);
         files.sort();
         let mut hash = Sha256::new();
+        hash.update(crate::version::epoch().to_be_bytes()); // a rebuilt server is a new version too
         for f in files {
             hash.update(f.to_string_lossy().as_bytes());
             if let Ok(b) = std::fs::read(&f) { hash.update(b) }

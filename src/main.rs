@@ -1,5 +1,6 @@
 mod ai;
 mod chatrun;
+mod version;
 mod coach;
 mod config;
 mod db;

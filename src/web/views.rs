@@ -60,7 +60,7 @@ pub(crate) fn layout(title: &str, active: &str, body: Markup) -> Markup {
         html lang="en" {
             (head(title))
             body {
-                main { (body) a.pagever href="/settings#appver" title=(super::pages2::build_id()) { "Version " (env!("CARGO_PKG_VERSION")) } }
+                main { (body) a.pagever href="/settings#appver" title=(format!("{} · {}", crate::version::long(), super::pages2::build_id())) { (crate::version::line()) } }
                 nav.tabs {
                     a.brand href="/" { span.logo { svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" { path d="M3 12h4l3-8 4 16 3-8h4" {} } } span.bt { "Coach" } }
                     @for (href, label, key) in nav {
@@ -71,7 +71,7 @@ pub(crate) fn layout(title: &str, active: &str, body: Markup) -> Markup {
                         }
                     }
                     a.settings href="/settings" { svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" { circle cx="12" cy="12" r="3" {} path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" {} } span.nl { "Settings" } }
-                    a.navver href="/settings#appver" title=(super::pages2::build_id()) { "v" (env!("CARGO_PKG_VERSION")) }
+                    a.navver href="/settings#appver" title=(format!("{} · {}", crate::version::long(), super::pages2::build_id())) { span { "v" (crate::version::VERSION) } @if crate::version::is_dev() { span.dev { "dev " (crate::version::number()) } } }
                 }
             }
         }

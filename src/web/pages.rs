@@ -507,7 +507,7 @@ pub async fn settings(State(st): State<Shared>, axum::extract::Query(q): axum::e
         }
         section.card #appver {
             h2 { "App version" }
-            p.muted { "Version " code { (super::pages2::build_id()) } }
+            p.muted { (crate::version::long()) br; "Build id " code { (super::pages2::build_id()) } }
             button.btn.ghost.full #updcheck type="button" { "Check for updates" }
             p.muted #updstate role="status" {}
         }

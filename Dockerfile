@@ -7,6 +7,7 @@ WORKDIR /app
 # Dependencies first (cached until Cargo.toml / Cargo.lock change)
 COPY Cargo.toml Cargo.lock* ./
 RUN mkdir src && echo 'fn main() {}' > src/main.rs && cargo build --release --locked && rm -rf src
+COPY build.rs ./build.rs
 COPY src ./src
 COPY migrations ./migrations
 # CHANGELOG.md is embedded at compile time (include_str!) for the What's new page
