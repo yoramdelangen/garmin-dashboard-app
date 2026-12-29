@@ -38,7 +38,7 @@ pub fn compute(rows: &[Value]) -> Option<Readiness> {
     }
     if let Some(s) = today["sleep_hours"].as_f64() {
         parts.push(clamp(s / 8.0 * 100.0));
-        reasons.push(format!("Slept {s:.1} h"));
+        reasons.push(format!("Slept {}", crate::insights::hm(s)));
     }
     if let Some(bb) = today["body_battery_high"].as_f64() {
         parts.push(clamp(bb));

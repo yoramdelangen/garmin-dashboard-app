@@ -111,7 +111,7 @@ fn tile(label: &str, value: String, unit: &str, spark: &[f64]) -> Markup {
     html! {
         div.tile {
             div.label { (label) }
-            div.value { (value) span.unit { " " (unit) } }
+            div.value { (value) @if !unit.is_empty() { span.unit { " " (unit) } } }
             (sparkline(spark))
         }
     }
@@ -122,7 +122,7 @@ pub fn dashboard_body(daily: &[Value]) -> Markup {
     html! {
         div #dash {
             div.grid {
-                (tile("Sleep", fmt(f(&last, "sleep_hours"), 1), "h", &series(daily, "sleep_hours")))
+                (tile("Sleep", f(&last, "sleep_hours").map(crate::insights::hm).unwrap_or_else(|| "–".into()), "", &series(daily, "sleep_hours")))
                 (tile("HRV", fmt(f(&last, "hrv_last_night"), 0), "ms", &series(daily, "hrv_last_night")))
                 (tile("Resting HR", fmt(f(&last, "resting_hr"), 0), "bpm", &series(daily, "resting_hr")))
                 (tile("Body battery", fmt(f(&last, "body_battery_high"), 0), "max", &series(daily, "body_battery_high")))
@@ -179,7 +179,7 @@ pub fn summary(days: i64, daily: &[Value], acts: &[Value]) -> Markup {
     let km: f64 = acts.iter().filter_map(|a| f(a, "distance_m")).sum::<f64>() / 1000.0;
     html! {
         div.grid {
-            (tile("Avg sleep", fmt(avg(&series(daily, "sleep_hours")), 1), "h", &[]))
+            (tile("Avg sleep", avg(&series(daily, "sleep_hours")).map(crate::insights::hm).unwrap_or_else(|| "–".into()), "", &[]))
             (tile("Avg HRV", fmt(avg(&series(daily, "hrv_last_night")), 0), "ms", &[]))
             (tile("Avg resting HR", fmt(avg(&series(daily, "resting_hr")), 0), "bpm", &[]))
             (tile("Avg steps", fmt(avg(&series(daily, "steps")), 0), "", &[]))
