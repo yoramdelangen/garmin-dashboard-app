@@ -1,6 +1,6 @@
 # Roadmap
 
-Keep this list current: add items when they come up, move them to Done when shipped. Rules for the code live in `CLAUDE.md`.
+Keep this list current: add items when they come up, move them to Done when shipped. Rules for the code live in `AGENTS.md`.
 
 ## Next
 - Nothing queued. Add the next item here.
