@@ -184,7 +184,7 @@ pub async fn page(State(st): State<Shared>) -> Res<Markup> {
                     @for a in &aims { option value=(a["id"]) { (s(a, "name")) @if !s(a, "deadline").is_empty() { " · " (s(a, "deadline")) } } }
                 }
             }
-            input name="goal" placeholder="Goal or focus, e.g. sub-50 10k in March (optional with a goal above)" maxlength="200";
+            input name="goal" placeholder="Goal, e.g. sub-50 10k in March" maxlength="200";
             div.row {
                 label { "Weeks " input type="number" name="weeks" value="8" min="4" max="12"; }
                 label { "Days/wk " input type="number" name="days_per_week" value="4" min="1" max="7"; }

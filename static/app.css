@@ -373,3 +373,4 @@ a.pagever{display:block;text-align:center;color:var(--mut);font-size:.75rem;text
 .wkcard{border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin:8px 0}.wkh{margin-bottom:4px}
 .wks{display:flex;gap:8px;align-items:center;min-height:28px}.wks .cs{min-width:10px;height:10px;padding:0;border-radius:5px;flex:none}.wks .grow{flex:1;min-width:0}
 .wkd{margin:0 0 4px 18px;font-size:.8rem}
+.row>.pill{align-self:flex-start}
