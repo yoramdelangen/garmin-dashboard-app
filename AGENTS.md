@@ -94,6 +94,17 @@ Planned work is tracked in `ROADMAP.md` (keep it updated). Older notes:
 - Density: on >=768px the root font size is 14px (rem scales everything), cards/chat/markdown tables are tighter. Phone sizes unchanged.
 - Goals (`aim`, old `goal`) are global and independent of plans: a plan may link to one (`aim_id`, deadline) but never owns or replaces goals. Do not merge them into the Training tab.
 
+## Commit messages (mandatory)
+Use Conventional Commits, the style already used in this repository's history:
+- Subject: `type(scope): summary`. Types: `feat`, `fix`, `refactor`, `docs`, `test`, `chore`, `ci`, `perf`. Scope is the area (`plan`, `chat`, `coach`, `auth`, `pwa`, `ui`, `sync`, `release`...) and can be left out for repo-wide changes.
+- The summary is lower case, imperative ("add", "fix", "remove", not "added" or "adds"), has no full stop and is at most 72 characters. It says what the change does for the project, never how you got there ("polish", "stuff", "wip", "updates" and "fixes" say nothing).
+- One logical change per commit. Do not mix a feature, a refactor and docs in one subject joined by commas or semicolons.
+- Add a body (blank line after the subject, wrapped at about 72 characters) whenever the reason or the effect is not obvious from the subject: what was wrong or missing, what changed, and anything the owner must do or watch for (a migration, a setting, a manual step). Reference an external write-up by URL in the body when a fix is based on one.
+- Keep the changelog line, tests and docs in the same commit as the change they describe.
+- Never put secrets, tokens or personal data in a message. Do not add emoji or a tool signature.
+- Release commits (`chore(release): vX.Y.Z`) are made by the release workflow, not by hand.
+- Rewriting history is only done when the owner asks for it, after a backup branch, and the owner force-pushes (the dev VM has no SSH).
+
 ## Keeping this file current (mandatory)
 - Any new or changed decision, rule, route, table, tool or feature is written here (and, for user-visible changes, in `CHANGELOG.md`) in the same commit. Do not finish a task without checking both.
 - Also keep the claude.ai project docs `architecture.md`, `project-instructions.md` and `dated-training-plan-spec.md` in step when a task changes what they describe.
@@ -113,7 +124,7 @@ Planned work is tracked in `ROADMAP.md` (keep it updated). Older notes:
 - Sign-in: session cookie, sign-in form shown in place (no redirect, no Basic prompt), username always asked and pre-filled from a cookie, optional passkeys and TOTP 2FA. Basic auth only for scripts and only when 2FA is off.
 - Garmin Personal API is read-only: nothing can be pushed to the watch. No unofficial Garmin login.
 - UI density: phone sizes stay; from 768px the root font is 14px and cards/chat/tables are tighter. Touch targets stay >= 44px.
-- Workflow: one commit per feature, commit only when asked, the owner pushes (the dev VM has no SSH). Never read or print `secrets/`, `.env`, `.env.db`; never ask for secrets in chat.
+- Workflow: one commit per feature with a Conventional Commits message (see "Commit messages"), commit only when asked, the owner pushes (the dev VM has no SSH). Never read or print `secrets/`, `.env`, `.env.db`; never ask for secrets in chat.
 
 ## iOS PWA status bar / notch blur (iOS 26+ Liquid Glass)
 - Problem: iOS draws a frosted scroll-edge blur behind the status bar of an installed PWA. Fix (from https://github.com/rexdotsh/ios-pwa-top-blur, tested there on iOS 27 and the 27.2 Simulator, NOT yet verified in this app on a real device): WebKit hides the blur when a full-width, opaque, fixed or sticky element covers the top strip, and it takes the status bar colour from it. No JS.
