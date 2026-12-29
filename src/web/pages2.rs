@@ -753,7 +753,35 @@ pub async fn push_test(State(st): State<Shared>) -> Res<Redirect> {
     Ok(Redirect::to("/settings"))
 }
 pub async fn service_worker() -> Response {
-    ([(h::CONTENT_TYPE, "text/javascript"), (h::CACHE_CONTROL, "no-cache")], include_str!("../../static/sw.js")).into_response()
+    let js = format!("const BUILD = {:?};\n{}", build_id(), include_str!("../../static/sw.js"));
+    ([(h::CONTENT_TYPE, "text/javascript"), (h::CACHE_CONTROL, "no-cache")], js).into_response()
+}
+
+/// Names this build: the app version plus a short hash of everything in /static, computed once at start.
+/// Any release or edit of a script, style or icon changes it, so installed apps notice there is something newer.
+pub(crate) fn build_id() -> &'static str {
+    static ID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    ID.get_or_init(|| {
+        use sha2::{Digest, Sha256};
+        fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            if let Ok(rd) = std::fs::read_dir(dir) {
+                for e in rd.flatten() {
+                    let p = e.path();
+                    if p.is_dir() { walk(&p, out) } else { out.push(p) }
+                }
+            }
+        }
+        let mut files = vec![];
+        walk(std::path::Path::new("static"), &mut files);
+        files.sort();
+        let mut hash = Sha256::new();
+        for f in files {
+            hash.update(f.to_string_lossy().as_bytes());
+            if let Ok(b) = std::fs::read(&f) { hash.update(b) }
+        }
+        let d = hash.finalize();
+        format!("{}-{}", env!("CARGO_PKG_VERSION"), d.iter().take(4).map(|b| format!("{b:02x}")).collect::<String>())
+    })
 }
 
 /// Percent-encode for a URL query value.

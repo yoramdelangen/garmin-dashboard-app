@@ -505,6 +505,7 @@ pub async fn settings(State(st): State<Shared>, axum::extract::Query(q): axum::e
             form method="post" action="/logout" { button.btn.ghost.full { "Sign out" } }
             form method="post" action="/logout" { input type="hidden" name="all" value="1"; button.btn.ghost.full { "Sign out on all devices" } }
         }
+        p.muted.version { "Version " (super::pages2::build_id()) }
         script src="/static/push.js" defer {}
         @if mcp { form method="post" action="/settings/mcp-token" { button.btn.ghost.full { "Create a new outside-access token" } } }
     }))

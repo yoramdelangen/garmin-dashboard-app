@@ -31,6 +31,7 @@ fn head(title: &str) -> Markup {
                     link rel="stylesheet" href="/static/app.css";
                     link rel="stylesheet" href="/static/themes.css";
                     script src="/static/theme.js" defer {}
+                script src="/static/update.js" defer {}
                     script type="module" src="/static/datastar.js" {}
                     script src="/static/busy.js" defer {}
                     script src="/static/chat.js" defer {}
