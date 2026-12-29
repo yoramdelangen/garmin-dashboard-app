@@ -176,25 +176,20 @@ async fn require_login(State(st): State<Shared>, req: Request, next: Next) -> Re
     next.run(req).await
 }
 
-/// Browsers go to the sign-in page; Datastar requests are told to navigate there; anything else gets a plain 401.
+/// Not signed in: a page request gets the sign-in form right there (same address, no redirect);
+/// Datastar requests reload the page so it shows that form; anything else gets a plain 401.
 fn not_signed_in(req: &Request) -> Response {
     let wants_page = req.method() == axum::http::Method::GET;
-    let to = if wants_page {
-        let pq = req.uri().path_and_query().map(|x| x.as_str()).unwrap_or("/");
-        format!("/login?next={}", pages2::urlenc(pq))
-    } else {
-        "/login".to_string()
-    };
     if req.headers().contains_key("datastar-request") {
-        let loc = serde_json::to_string(&to).unwrap_or_default();
         return Response::builder()
             .header(header::CONTENT_TYPE, "text/event-stream")
             .header(header::CACHE_CONTROL, "no-cache")
-            .body(axum::body::Body::from(format!("event: datastar-patch-elements\ndata: mode append\ndata: selector body\ndata: elements <script>location.assign({loc})</script>\n\n")))
+            .body(axum::body::Body::from("event: datastar-patch-elements\ndata: mode append\ndata: selector body\ndata: elements <script>location.reload()</script>\n\n"))
             .unwrap();
     }
     if wants_page {
-        return axum::response::Redirect::to(&to).into_response();
+        let here = login::safe_next(req.uri().path_and_query().map(|x| x.as_str()).unwrap_or("/"));
+        return (StatusCode::UNAUTHORIZED, [(header::CACHE_CONTROL, "no-store")], login::form_page(&here, None, None)).into_response();
     }
     (StatusCode::UNAUTHORIZED, "sign in required").into_response()
 }

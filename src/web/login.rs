@@ -123,7 +123,7 @@ pub struct NextQ {
     out: Option<String>,
 }
 
-fn form_page(next: &str, err: Option<&str>, notice: Option<&str>) -> Markup {
+pub(super) fn form_page(next: &str, err: Option<&str>, notice: Option<&str>) -> Markup {
     views::bare("Sign in", html! {
         div.login {
             span.logo.big { svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" { path d="M3 12h4l3-8 4 16 3-8h4" {} } }

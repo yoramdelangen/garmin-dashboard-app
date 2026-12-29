@@ -21,12 +21,12 @@ check "short password rejected (stays on setup)" 200 "$(code -X POST $B/setup/pa
 grep -q "at least 8" "$DIR/out.html" && echo "ok   short password message" || { echo "FAIL short password message"; fail=1; }
 check "password saved, browser signed in" 303 "$(code -X POST $B/setup/password -d 'password=supersecret1&confirm=supersecret1')"
 A="-u coach:supersecret1"
-check "login required afterwards (browser goes to the sign-in page)" 303 "$(code $B/setup)"
-curl -s -D "$DIR/h" -o /dev/null $B/setup; grep -qi "^location: /login?next=%2Fsetup" "$DIR/h" && echo "ok   redirect keeps where you were going" || { echo "FAIL login next"; fail=1; }
+check "login required afterwards (the form shows right there)" 401 "$(code $B/setup)"
+curl -s -D "$DIR/h" -o "$DIR/out.html" $B/setup; { grep -q 'name="password"' "$DIR/out.html" && grep -q 'name="next" value="/setup"' "$DIR/out.html" && ! grep -qi "^location:" "$DIR/h"; } && echo "ok   no redirect, form keeps where you were going" || { echo "FAIL sign-in in place"; fail=1; }
 grep -qi "www-authenticate" "$DIR/h" && { echo "FAIL browser must not get a Basic prompt"; fail=1; } || echo "ok   no Basic prompt"
 check "scripts without credentials get 401" 401 "$(code -X POST $B/sync)"
-check "datastar request is told to go to the sign-in page" 200 "$(code -H 'datastar-request: true' -X POST $B/sync)"
-grep -q "location.assign" "$DIR/out.html" && echo "ok   datastar redirect to sign-in" || { echo "FAIL datastar redirect"; fail=1; }
+check "datastar request is told to reload to the sign-in form" 200 "$(code -H 'datastar-request: true' -X POST $B/sync)"
+grep -q "location.reload" "$DIR/out.html" && echo "ok   datastar reload to sign-in" || { echo "FAIL datastar redirect"; fail=1; }
 check "sign-in page" 200 "$(code $B/login)"
 grep -q 'name="password"' "$DIR/out.html" && echo "ok   sign-in form" || { echo "FAIL sign-in form"; fail=1; }
 check "wrong password" 401 "$(code -X POST $B/login -d 'password=nope&next=/')"
@@ -53,10 +53,10 @@ check "passkey options when signed in" 200 "$(code -b $J -X POST $B/passkey/regi
 check "passkey sign-in options are public" 200 "$(code -X POST $B/passkey/login/options)"
 check "forged passkey sign-in refused" 401 "$(code -X POST $B/passkey/login/verify -H 'content-type: application/json' -d '{"id":"AAAA","authenticatorData":"AAAA","clientDataJSON":"AAAA","signature":"AAAA"}')"
 check "sign out" 303 "$(code -b $DIR/jar2 -c $DIR/jar2 -X POST $B/logout -d "")"
-check "signed-out cookie no longer works" 303 "$(code -b $DIR/jar2 $B/setup)"
+check "signed-out cookie no longer works" 401 "$(code -b $DIR/jar2 $B/setup)"
 check "other device is still in" 200 "$(code -b $J $B/setup)"
 check "sign out everywhere" 303 "$(code -b $J -X POST $B/logout -d 'all=1')"
-check "everyone is out" 303 "$(code -b $J $B/setup)"
+check "everyone is out" 401 "$(code -b $J $B/setup)"
 # --- two-step verification (TOTP + recovery codes)
 totp() { python3 - "$1" "${2:-0}" <<'PY'
 import sys,base64,hmac,hashlib,struct,time
@@ -75,7 +75,7 @@ check "right code turns it on" 200 "$(code $A -X POST $B/2fa/enable -d "code=$(t
 RC=$(grep -oE '<code>[a-z0-9]{5}-[a-z0-9]{5}</code>' "$DIR/out.html" | sed 's/<[^>]*>//g')
 [ "$(echo "$RC" | wc -l | tr -d ' ')" = 8 ] && echo "ok   8 recovery codes" || { echo "FAIL recovery codes"; fail=1; }
 R1=$(echo "$RC" | sed -n 1p); R2=$(echo "$RC" | sed -n 2p)
-check "Basic alone no longer enough" 303 "$(code $A $B/settings)"
+check "Basic alone no longer enough" 401 "$(code $A $B/settings)"
 check "password step asks for a code" 200 "$(code -X POST $B/login -d 'password=supersecret1&next=/')"
 grep -q "Two-step verification" "$DIR/out.html" && echo "ok   code step shown" || { echo "FAIL code step"; fail=1; }
 PEND=$(grep -oE 'name="pending" value="[^"]+"' "$DIR/out.html" | sed 's/.*value="//;s/"//')
