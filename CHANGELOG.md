@@ -26,7 +26,7 @@ Rules: add a line under `## Unreleased` for every change you would notice as a u
 
 ### Changed
 - On iPhone the page scrolls under the clock and notch, with no coloured strip; the page title bar stays solid so text never shows through it. If the blur behind the clock comes back, tell us.
-- Text is a bit smaller on phones, in chats and tables most of all.
+- Text is a bit smaller on phones, in chats and tables most of all. The message box and the Send button line up, nothing shows below the floating tab bar in a chat, and the "..." button of a chat no longer jumps up when its menu opens.
 - The Plan tab and "AI training plans" are now one Training tab. It shows your plan as a table (your training days across, four weeks down, with week numbers). The weekly schedule is still there as "Weekly routine". The old addresses /plans and /schedule open the same page.
 - On a desktop or tablet the text and spacing are smaller so more fits on screen.
 - Sleep shows as hours and minutes (6 h 36) instead of decimals.

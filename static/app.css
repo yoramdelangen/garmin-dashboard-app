@@ -448,3 +448,16 @@ details.rowmenu .menu .danger{color:#D95C5C}
   .bubble{font-size:.95rem}
   .md table,.bubble table{font-size:.85em}
 }
+
+/* Chat box on phones: the input and the Send button are the same height and share one baseline; the box reaches down to the screen edge */
+@media (max-width:767px){
+  .chatform,.askbox{align-items:stretch}
+  .chatform textarea,.askbox textarea{min-height:48px}
+  .chatform .btn,.askbox .btn{align-self:stretch;min-height:48px;height:auto;padding:0 16px}
+  /* the box reaches down to the screen edge, so nothing scrolls into view below or beside the floating tab bar; the input stays just above the bar */
+  html .chatform{bottom:0!important;padding-bottom:calc(74px + env(safe-area-inset-bottom))!important}
+}
+
+/* The "..." button keeps its size and place whether the menu is open or not (Safari moved it up when open) */
+details.rowmenu{display:block;flex:none;width:44px;height:44px;align-self:center;position:static}
+details.rowmenu summary{display:grid;width:44px;height:44px;margin:0}
