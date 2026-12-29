@@ -18,6 +18,7 @@ use std::{
 };
 
 pub const COOKIE: &str = "coach_session";
+const USER_COOKIE: &str = "coach_user";
 
 fn sha(s: &str) -> [u8; 32] {
     Sha256::digest(s.as_bytes()).into()
@@ -41,6 +42,21 @@ fn is_https(h: &HeaderMap) -> bool {
 fn set_cookie(value: &str, max_age: i64, secure: bool) -> HeaderValue {
     let s = format!("{COOKIE}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{}", if secure { "; Secure" } else { "" });
     HeaderValue::from_str(&s).unwrap_or_else(|_| HeaderValue::from_static(""))
+}
+
+/// The username this browser signed in with before (to pre-fill the form). Not a secret.
+pub fn known_user(h: &HeaderMap) -> String {
+    cookie_value(h, USER_COOKIE).filter(|v| v.len() <= 40 && v.chars().all(|c| c.is_ascii_alphanumeric() || "._@-".contains(c))).unwrap_or_default()
+}
+pub fn has_user_cookie(h: &HeaderMap, user: &str) -> bool {
+    known_user(h) == user
+}
+pub fn user_cookie(user: &str, secure: bool) -> Option<HeaderValue> {
+    let ok = !user.is_empty() && user.len() <= 40 && user.chars().all(|c| c.is_ascii_alphanumeric() || "._@-".contains(c));
+    ok.then(|| HeaderValue::from_str(&format!("{USER_COOKIE}={user}; Path=/; SameSite=Lax; Max-Age=31536000{}", if secure { "; Secure" } else { "" })).ok()).flatten()
+}
+pub fn https(h: &HeaderMap) -> bool {
+    is_https(h)
 }
 
 /// Starts a session for this browser and returns the Set-Cookie header value.
@@ -123,7 +139,7 @@ pub struct NextQ {
     out: Option<String>,
 }
 
-pub(super) fn form_page(next: &str, err: Option<&str>, notice: Option<&str>) -> Markup {
+pub(super) fn form_page(next: &str, user: &str, err: Option<&str>, notice: Option<&str>) -> Markup {
     views::bare("Sign in", html! {
         div.login {
             span.logo.big { svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" { path d="M3 12h4l3-8 4 16 3-8h4" {} } }
@@ -133,9 +149,10 @@ pub(super) fn form_page(next: &str, err: Option<&str>, notice: Option<&str>) -> 
             @if let Some(n) = notice { p.okmsg { (n) } }
             form.stack method="post" action="/login" {
                 input type="hidden" name="next" value=(next);
-                input type="text" name="username" value="coach" autocomplete="username" hidden tabindex="-1" aria-hidden="true";
+                label.f { "Username"
+                    input type="text" name="username" value=(user) autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" required autofocus[user.is_empty()] enterkeyhint="next"; }
                 label.f { "Password"
-                    input type="password" name="password" autocomplete="current-password" required autofocus enterkeyhint="go"; }
+                    input type="password" name="password" autocomplete="current-password" required autofocus[!user.is_empty()] enterkeyhint="go"; }
                 button.btn.full { "Sign in" }
             }
             div #pkwrap hidden {
@@ -195,7 +212,7 @@ pub async fn submit_code(State(st): State<Shared>, headers: HeaderMap, Form(f): 
     let key = hex(&sha(&f.pending));
     let live = pending().lock().ok().is_some_and(|m| m.get(&key).is_some_and(|(at, n)| at.elapsed() < Duration::from_secs(300) && *n < 5));
     if !live || locked_out(&who).is_some() {
-        return (StatusCode::UNAUTHORIZED, form_page(&next, Some("That sign-in expired. Enter your password again."), None)).into_response();
+        return (StatusCode::UNAUTHORIZED, form_page(&next, &known_user(&headers), Some("That sign-in expired. Enter your password again."), None)).into_response();
     }
     if !super::twofa::verify(&st, &f.code).await {
         note_fail(&who);
@@ -219,43 +236,46 @@ pub async fn submit_code(State(st): State<Shared>, headers: HeaderMap, Form(f): 
         }
         Err(e) => {
             tracing::error!("could not start a session: {e:#}");
-            (StatusCode::INTERNAL_SERVER_ERROR, form_page(&next, Some("Could not sign in, see the server log."), None)).into_response()
+            (StatusCode::INTERNAL_SERVER_ERROR, form_page(&next, &known_user(&headers), Some("Could not sign in, see the server log."), None)).into_response()
         }
     }
 }
 
-pub async fn page(State(st): State<Shared>, Query(q): Query<NextQ>) -> Response {
+pub async fn page(State(st): State<Shared>, headers: HeaderMap, Query(q): Query<NextQ>) -> Response {
     if st.auth().is_none() {
         return Redirect::to("/setup").into_response();
     }
     let notice = q.out.as_deref().map(|_| "You are signed out.");
-    ([(header::CACHE_CONTROL, "no-store")], form_page(&safe_next(q.next.as_deref().unwrap_or("/")), None, notice)).into_response()
+    ([(header::CACHE_CONTROL, "no-store")], form_page(&safe_next(q.next.as_deref().unwrap_or("/")), &known_user(&headers), None, notice)).into_response()
 }
 
 #[derive(Deserialize)]
 pub struct LoginForm {
+    #[serde(default)]
+    username: String,
     password: String,
     next: Option<String>,
 }
 
 pub async fn submit(State(st): State<Shared>, headers: HeaderMap, Form(f): Form<LoginForm>) -> Response {
     let next = safe_next(f.next.as_deref().unwrap_or("/"));
-    let Some((_, pass)) = st.auth() else { return Redirect::to("/setup").into_response() };
+    let Some((user, pass)) = st.auth() else { return Redirect::to("/setup").into_response() };
     let who = client(&headers);
     if let Some(min) = locked_out(&who) {
         let msg = format!("Too many wrong passwords. Try again in about {min} min.");
-        return (StatusCode::TOO_MANY_REQUESTS, form_page(&next, Some(&msg), None)).into_response();
+        return (StatusCode::TOO_MANY_REQUESTS, form_page(&next, &f.username, Some(&msg), None)).into_response();
     }
-    if !same(&f.password, &pass) {
+    let (u_ok, p_ok) = (same(&f.username.trim().to_lowercase(), &user.to_lowercase()), same(&f.password, &pass));
+    if !(u_ok & p_ok) {
         note_fail(&who);
         tokio::time::sleep(Duration::from_millis(800)).await; // slows guessing down
-        return (StatusCode::UNAUTHORIZED, [(header::CACHE_CONTROL, "no-store")], form_page(&next, Some("That password is not right."), None)).into_response();
+        return (StatusCode::UNAUTHORIZED, [(header::CACHE_CONTROL, "no-store")], form_page(&next, &f.username, Some("That username or password is not right."), None)).into_response();
     }
     if super::twofa::enabled(&st).await {
         // Password is right; the code is the second step. Failures so far are not forgiven until it passes.
         return match new_pending() {
             Some(p) => ([(header::CACHE_CONTROL, "no-store")], code_page(&p, &next, None)).into_response(),
-            None => (StatusCode::TOO_MANY_REQUESTS, form_page(&next, Some("Try again in a moment."), None)).into_response(),
+            None => (StatusCode::TOO_MANY_REQUESTS, form_page(&next, &f.username, Some("Try again in a moment."), None)).into_response(),
         };
     }
     clear_fails(&who);
@@ -267,7 +287,7 @@ pub async fn submit(State(st): State<Shared>, headers: HeaderMap, Form(f): Form<
         }
         Err(e) => {
             tracing::error!("could not start a session: {e:#}");
-            (StatusCode::INTERNAL_SERVER_ERROR, form_page(&next, Some("Could not sign in, see the server log."), None)).into_response()
+            (StatusCode::INTERNAL_SERVER_ERROR, form_page(&next, &known_user(&headers), Some("Could not sign in, see the server log."), None)).into_response()
         }
     }
 }
@@ -386,7 +406,7 @@ pub async fn link_use(State(st): State<Shared>, headers: HeaderMap, Form(f): For
     let ok = links().lock().ok().and_then(|mut m| m.remove(&hex(&sha(&f.token)))).is_some_and(|at| at.elapsed() < LINK_TTL);
     if !ok {
         note_fail(&who);
-        return (StatusCode::UNAUTHORIZED, form_page("/", Some("That link has expired or was already used. Make a new one on the signed-in device."), None)).into_response();
+        return (StatusCode::UNAUTHORIZED, form_page("/", &known_user(&headers), Some("That link has expired or was already used. Make a new one on the signed-in device."), None)).into_response();
     }
     match issue(&st, &headers).await {
         Ok(c) => {

@@ -29,13 +29,18 @@ check "datastar request is told to reload to the sign-in form" 200 "$(code -H 'd
 grep -q "location.reload" "$DIR/out.html" && echo "ok   datastar reload to sign-in" || { echo "FAIL datastar redirect"; fail=1; }
 check "sign-in page" 200 "$(code $B/login)"
 grep -q 'name="password"' "$DIR/out.html" && echo "ok   sign-in form" || { echo "FAIL sign-in form"; fail=1; }
-check "wrong password" 401 "$(code -X POST $B/login -d 'password=nope&next=/')"
+check "wrong username" 401 "$(code -X POST $B/login -d 'username=nobody&password=supersecret1&next=/')"
+grep -q 'value="nobody"' "$DIR/out.html" && echo "ok   typed username kept after a mistake" || { echo "FAIL typed username kept"; fail=1; }
+check "wrong password" 401 "$(code -X POST $B/login -d 'username=coach&password=nope&next=/')"
 grep -q "not right" "$DIR/out.html" && echo "ok   wrong password message" || { echo "FAIL wrong password message"; fail=1; }
 J="$DIR/jar"
-check "right password signs in" 303 "$(code -c $J -X POST $B/login -d 'password=supersecret1&next=/more')"
+check "right password signs in" 303 "$(code -c $J -X POST $B/login -d 'username=coach&password=supersecret1&next=/more')"
 grep -q "coach_session" $J && grep -q "HttpOnly" $J && echo "ok   session cookie is HttpOnly" || { echo "FAIL session cookie"; fail=1; }
+curl -s $B/login | grep -q 'name="username" value=""' && echo "ok   nothing pre-filled for an unknown device" || { echo "FAIL empty prefill"; fail=1; }
+curl -s -b $J -c $J -o /dev/null $B/setup
+curl -s -b $J $B/login | grep -q 'name="username" value="coach"' && echo "ok   username pre-filled after signing in before" || { echo "FAIL prefill"; fail=1; }
 check "cookie opens the app" 200 "$(code -b $J $B/setup)"
-check "evil next is ignored" 303 "$(code -D $DIR/h -X POST $B/login -d 'password=supersecret1&next=//evil.example')"
+check "evil next is ignored" 303 "$(code -D $DIR/h -X POST $B/login -d 'username=coach&password=supersecret1&next=//evil.example')"
 tr -d "\r" < "$DIR/h" | grep -qi "^location: /$" && echo "ok   open redirect blocked" || { echo "FAIL open redirect"; fail=1; }
 check "wrong Garmin key is refused, nothing stored" 200 "$(code $A -X POST $B/setup/garmin -d 'key=not-a-real-key-123456')"
 grep -q "Garmin rejected\|valid key" "$DIR/out.html" && echo "ok   bad key message" || { echo "FAIL bad key message"; fail=1; }
@@ -76,7 +81,7 @@ RC=$(grep -oE '<code>[a-z0-9]{5}-[a-z0-9]{5}</code>' "$DIR/out.html" | sed 's/<[
 [ "$(echo "$RC" | wc -l | tr -d ' ')" = 8 ] && echo "ok   8 recovery codes" || { echo "FAIL recovery codes"; fail=1; }
 R1=$(echo "$RC" | sed -n 1p); R2=$(echo "$RC" | sed -n 2p)
 check "Basic alone no longer enough" 401 "$(code $A $B/settings)"
-check "password step asks for a code" 200 "$(code -X POST $B/login -d 'password=supersecret1&next=/')"
+check "password step asks for a code" 200 "$(code -X POST $B/login -d 'username=coach&password=supersecret1&next=/')"
 grep -q "Two-step verification" "$DIR/out.html" && echo "ok   code step shown" || { echo "FAIL code step"; fail=1; }
 PEND=$(grep -oE 'name="pending" value="[^"]+"' "$DIR/out.html" | sed 's/.*value="//;s/"//')
 check "wrong code refused" 401 "$(code -X POST $B/login/2fa -d "pending=$PEND&code=123456&next=/")"
@@ -84,9 +89,9 @@ check "forged pending refused" 401 "$(code -X POST $B/login/2fa -d "pending=nope
 check "right code signs in" 303 "$(code -c $DIR/jar3 -X POST $B/login/2fa -d "pending=$PEND&code=$(totp $KEY 30)&next=/")"
 check "signed in with 2FA" 200 "$(code -b $DIR/jar3 $B/settings)"
 check "a used code cannot be replayed" 401 "$(code -X POST $B/login/2fa -d "pending=$PEND&code=$(totp $KEY 30)&next=/")"
-PEND=$(curl -s -X POST $B/login -d 'password=supersecret1&next=/' | grep -oE 'name="pending" value="[^"]+"' | sed 's/.*value="//;s/"//')
+PEND=$(curl -s -X POST $B/login -d 'username=coach&password=supersecret1&next=/' | grep -oE 'name="pending" value="[^"]+"' | sed 's/.*value="//;s/"//')
 check "recovery code signs in" 303 "$(code -X POST $B/login/2fa -d "pending=$PEND&code=$R1&next=/")"
-PEND=$(curl -s -X POST $B/login -d 'password=supersecret1&next=/' | grep -oE 'name="pending" value="[^"]+"' | sed 's/.*value="//;s/"//')
+PEND=$(curl -s -X POST $B/login -d 'username=coach&password=supersecret1&next=/' | grep -oE 'name="pending" value="[^"]+"' | sed 's/.*value="//;s/"//')
 check "recovery code works once" 401 "$(code -X POST $B/login/2fa -d "pending=$PEND&code=$R1&next=/")"
 check "turn off needs a valid code" 303 "$(code -D $DIR/h -b $DIR/jar3 -X POST $B/2fa/disable -d 'code=111111')"
 grep -qi "twofa=bad" "$DIR/h" && echo "ok   bad code refused" || { echo "FAIL disable with bad code"; fail=1; }

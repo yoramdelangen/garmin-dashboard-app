@@ -63,7 +63,7 @@ async fn wizard(st: &Shared, flash: Flash) -> Markup {
                     p.muted { "Login is active (user " b { "coach" } ")." }
                 } @else {
                     form.stack data-on:submit="@post('/setup/password', {contentType: 'form'})" {
-                        p.muted { "Choose a password (min 8 characters). You will use it to sign in on every device." }
+                        p.muted { "Choose a password (min 8 characters). Your username is " b { "coach" } "; you will use both to sign in on every device." }
                         input type="password" name="password" placeholder="Password" minlength="8" autocomplete="new-password" required;
                         input type="password" name="confirm" placeholder="Repeat password" minlength="8" autocomplete="new-password" required;
                         button.btn.full { "Continue" }

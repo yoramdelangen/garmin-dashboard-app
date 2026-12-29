@@ -173,7 +173,13 @@ async fn require_login(State(st): State<Shared>, req: Request, next: Next) -> Re
     if !st.marker("onboarded") && !path.starts_with("/setup") && !path.starts_with("/static") {
         return axum::response::Redirect::to("/setup").into_response();
     }
-    next.run(req).await
+    // Signed in: remember the username on this device so the sign-in form can pre-fill it next time.
+    let remember = st.auth().map(|(u, _)| u).filter(|u| !login::has_user_cookie(req.headers(), u)).and_then(|u| login::user_cookie(&u, login::https(req.headers())));
+    let mut res = next.run(req).await;
+    if let Some(c) = remember {
+        res.headers_mut().append(header::SET_COOKIE, c);
+    }
+    res
 }
 
 /// Not signed in: a page request gets the sign-in form right there (same address, no redirect);
@@ -189,7 +195,7 @@ fn not_signed_in(req: &Request) -> Response {
     }
     if wants_page {
         let here = login::safe_next(req.uri().path_and_query().map(|x| x.as_str()).unwrap_or("/"));
-        return (StatusCode::UNAUTHORIZED, [(header::CACHE_CONTROL, "no-store")], login::form_page(&here, None, None)).into_response();
+        return (StatusCode::UNAUTHORIZED, [(header::CACHE_CONTROL, "no-store")], login::form_page(&here, &login::known_user(req.headers()), None, None)).into_response();
     }
     (StatusCode::UNAUTHORIZED, "sign in required").into_response()
 }
