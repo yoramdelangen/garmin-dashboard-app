@@ -1,8 +1,8 @@
 //! Coach tools for dated multi-week plans. Internal only (never in OUTSIDE_TOOLS).
 //! `create`/`adjust` only save a DRAFT; nothing reaches Today or the calendar until the athlete activates it.
-use crate::{db::NewSession, plan, state::AppState};
+use crate::{plan, state::AppState};
 use anyhow::{bail, Result};
-use chrono::{Duration, Local, NaiveDate};
+use chrono::{Duration, Local};
 use serde_json::{json, Value};
 
 /// Days that open, dated life events (trips, night shifts…) occupy. Injuries are handled by the coach, not blocked wholesale.
@@ -125,6 +125,3 @@ pub async fn cancel(st: &AppState, a: &Value) -> Result<Value> {
     }
     Ok(json!({"cancelled": true}))
 }
-
-#[allow(dead_code)]
-pub fn _types(_: NewSession, _: NaiveDate) {}

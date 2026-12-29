@@ -289,11 +289,6 @@ impl Db {
         self.run(move |c| rows(c, "SELECT id, title, weeks, markdown, created FROM plan WHERE status = 'text' ORDER BY id DESC LIMIT ?1", params![n])).await
     }
 
-    pub async fn save_plan(&self, title: &str, weeks: i64, markdown: &str) -> Result<()> {
-        let (t, m) = (title.to_string(), markdown.to_string());
-        self.run(move |c| Ok(unit(c.execute("INSERT INTO plan (title, weeks, markdown) VALUES (?1, ?2, ?3)", params![t, weeks, m])?))).await
-    }
-
     // ---- encrypted secrets + settings ---------------------------------------------------
     pub async fn secret_get(&self, name: &str) -> Result<Option<String>> {
         let n = name.to_string();
@@ -393,8 +388,8 @@ mod tests {
         assert_eq!(db.setting_get("onboarded").await.unwrap().as_deref(), Some("1"));
         db.add_goal("g", "resting_hr", 48.0, "2027-03-01").await.unwrap();
         assert_eq!(db.goals().await.unwrap()[0]["target"], 48.0);
-        db.save_plan("p", 8, "# md").await.unwrap();
-        assert_eq!(db.plans(5).await.unwrap()[0]["weeks"], 8);
+        let id = db.plan_create("p", None, "2027-01-04", "2027-02-28", "# md", None, None, vec![]).await.unwrap();
+        assert_eq!(db.plan_get(id).await.unwrap().unwrap()["weeks"], 8);
         let dest = dir.join("copy.db");
         db.backup(dest.to_str().unwrap()).await.unwrap();
         assert!(dest.exists());

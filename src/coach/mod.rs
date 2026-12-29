@@ -55,11 +55,6 @@ pub fn tools() -> Vec<ToolDef> {
             schema: json!({"type":"object","properties":{"metric":{"type":"string","enum":["resting_hr","hrv_last_night","sleep_hours","steps","stress_avg"]},"target":{"type":"number"},"deadline_in_days":{"type":"number"}},"required":["metric","target"]}),
         },
         ToolDef {
-            name: "save_plan",
-            description: "Persist a training plan (markdown) so it appears on the Plans page.",
-            schema: json!({"type":"object","properties":{"title":{"type":"string"},"weeks":{"type":"integer"},"markdown":{"type":"string"}},"required":["title","weeks","markdown"]}),
-        },
-        ToolDef {
             name: "get_events",
             description: "Life events (injuries, baby, puppy, night shifts) with severity, phase, impact and the pain-free workout streak. Open events affect training.",
             schema: json!({"type":"object","properties":{}}),
@@ -381,16 +376,6 @@ async fn run_tool(st: &AppState, name: &str, a: &Value) -> Result<Value> {
                 Some(p) => serde_json::to_value(p)?,
                 None => json!({"error": "not enough data points (need >= 3)"}),
             }
-        }
-        "save_plan" => {
-            st.db
-                .save_plan(
-                    a["title"].as_str().unwrap_or("Training plan"),
-                    a["weeks"].as_i64().unwrap_or(4),
-                    a["markdown"].as_str().unwrap_or(""),
-                )
-                .await?;
-            json!({"saved": true})
         }
         "get_events" => {
             let mut ev = st.db.events(true).await?;

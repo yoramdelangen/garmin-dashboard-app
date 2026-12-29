@@ -283,13 +283,12 @@ mod tests {
         let mut cfg = Config::test_default();
         cfg.db_path = path.clone();
         let db = Db::connect(&cfg).await.unwrap();
-        db.save_plan("Newer text plan", 4, "x").await.unwrap();
         let old = db.plans(10).await.unwrap();
-        assert_eq!(old.len(), 2);
+        assert_eq!(old.len(), 1);
         assert!(db.plan_drafts().await.unwrap().is_empty() && db.plan_active().await.unwrap().is_none(), "old plans are neither drafts nor active");
         let d = db.plan_create("D", None, "2027-01-04", "2027-02-28", "sum", None, None, vec![]).await.unwrap();
         assert_eq!(db.plan_get(d).await.unwrap().unwrap()["weeks"], 8);
-        assert_eq!(db.plans(10).await.unwrap().len(), 2, "dated plans are not listed as text plans");
+        assert_eq!(db.plans(10).await.unwrap().len(), 1, "dated plans are not listed as text plans");
         drop(db);
         Db::connect(&cfg).await.unwrap(); // running the migration again changes nothing
     }
