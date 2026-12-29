@@ -177,6 +177,16 @@ impl Db {
         self.run(move |c| rows(c, &sql, params![s])).await
     }
 
+    /// Newest numeric value of a top-level field in the stored Garmin activity JSON, with the activity date (None when no activity has it).
+    pub async fn activity_field_latest(&self, field: &str) -> Result<Option<(f64, String)>> {
+        let k = field.to_string();
+        self.run(move |c| {
+            let r = rows(c, "SELECT json_extract(raw, '$.' || ?1) AS v, substr(start, 1, 10) AS d FROM activity WHERE json_valid(raw) AND json_extract(raw, '$.' || ?1) IS NOT NULL ORDER BY start DESC LIMIT 1", params![k])?;
+            Ok(r.first().and_then(|x| Some((x["v"].as_f64()?, x["d"].as_str()?.to_string()))))
+        })
+        .await
+    }
+
     pub async fn run_by_id(&self, id: i64) -> Result<Option<Value>> {
         let sql = format!(
             "SELECT a.garmin_id, a.start, a.type, a.name, a.distance_m, a.duration_s, a.avg_hr, a.calories, {} \

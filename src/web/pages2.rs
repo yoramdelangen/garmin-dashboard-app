@@ -350,13 +350,22 @@ pub async fn zones(State(st): State<Shared>) -> Res<Markup> {
     let max = ins::max_hr(&st).await;
     let stored = st.db.zones().await?;
     let lthr = ins::lthr(&st).await;
+    let g_lthr = ins::lthr_garmin(&st).await;
+    let typed = ins::lthr_manual(&st).await > 0;
+    let max_typed = st.db.setting_get("max_hr").await?.is_some();
     let z: Vec<(i64, i64)> = if stored.len() == 5 { stored.iter().map(|r| (r["low"].as_i64().unwrap_or(0), r["high"].as_i64().unwrap_or(0))).collect() } else if lthr > 0 { ins::zones_from_lthr(lthr, max) } else { ins::zones_from_max(if max > 0 { max } else { 190 }) };
     let names = crate::plan::ZONE_NAMES;
     Ok(layout("Zones", "more", html! {
         (header("Heart-rate zones", "Defined here", Some("/more")))
         form.stack method="post" action="/zones" {
             label.f { "Lactate threshold heart rate (bpm)" input name="lthr" inputmode="numeric" value=(if lthr > 0 { lthr.to_string() } else { String::new() }) placeholder="e.g. 170"; }
+            p.muted style="margin:-.2rem 0 .4rem;font-size:.85rem" {
+                @if typed { "Typed by you." @if let Some((g, d)) = &g_lthr { " Garmin's latest: " (g) " bpm (" (d) ")." } }
+                @else if let Some((g, d)) = &g_lthr { "Taken from Garmin: " (g) " bpm on the run of " (d) ". Type a value to override it." }
+                @else { "Garmin did not report one yet; type it." }
+            }
             label.f { "Max heart rate (bpm)" input name="max_hr" inputmode="numeric" value=(if max > 0 { max.to_string() } else { String::new() }) placeholder="190"; }
+            p.muted style="margin:-.2rem 0 .4rem;font-size:.85rem" { @if max_typed { "Typed by you." } @else if max > 0 { "Highest heart rate in your Garmin runs of the past year." } @else { "No runs synced yet; type it." } }
             div.card { @for (i, (lo, hi)) in z.iter().enumerate() {
                 div style="display:flex;align-items:center;gap:8px;margin:6px 0" {
                     span class=(format!("z{}", i + 1)) style="width:10px;height:36px;border-radius:5px;flex:none" {}
@@ -376,9 +385,12 @@ pub async fn zones(State(st): State<Shared>) -> Res<Markup> {
 pub struct ZoneForm { max_hr: Option<String>, lthr: Option<String>, mode: Option<String>, lo1: Option<String>, hi1: Option<String>, lo2: Option<String>, hi2: Option<String>, lo3: Option<String>, hi3: Option<String>, lo4: Option<String>, hi4: Option<String>, lo5: Option<String>, hi5: Option<String> }
 pub async fn zones_post(State(st): State<Shared>, Form(f): Form<ZoneForm>) -> Res<Redirect> {
     let max = int(f.max_hr.as_deref().unwrap_or(""), 0);
-    if (100..250).contains(&max) { st.db.setting_put("max_hr", &max.to_string()).await?; }
+    let shown_max = ins::max_hr(&st).await;
+    let max_changed = st.db.setting_get("max_hr").await?.is_some() || max != shown_max;
+    if (100..250).contains(&max) && max_changed { st.db.setting_put("max_hr", &max.to_string()).await?; }
     let lthr = int(f.lthr.as_deref().unwrap_or(""), 0);
-    if (80..230).contains(&lthr) { st.db.setting_put("lthr", &lthr.to_string()).await?; }
+    let from_garmin = ins::lthr_garmin(&st).await.map(|x| x.0);
+    if (80..230).contains(&lthr) && (ins::lthr_manual(&st).await > 0 || Some(lthr) != from_garmin) { st.db.setting_put("lthr", &lthr.to_string()).await?; }
     let get = |a: &Option<String>| int(a.as_deref().unwrap_or(""), 0);
     let z = if f.mode.as_deref() == Some("recalc_lthr") && (80..230).contains(&lthr) { ins::zones_from_lthr(lthr, ins::max_hr(&st).await) } else if f.mode.as_deref() == Some("recalc") && max > 0 { ins::zones_from_max(max) } else {
         vec![(get(&f.lo1), get(&f.hi1)), (get(&f.lo2), get(&f.hi2)), (get(&f.lo3), get(&f.hi3)), (get(&f.lo4), get(&f.hi4)), (get(&f.lo5), get(&f.hi5))]

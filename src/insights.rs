@@ -168,8 +168,19 @@ pub fn zones_from_lthr(lthr: i64, max: i64) -> Vec<(i64, i64)> {
     let top = if max > lthr { max } else { bpm(115.0) };
     vec![(bpm(64.0), bpm(75.0)), (bpm(76.0), bpm(85.0)), (bpm(86.0), bpm(97.0)), (bpm(98.0), bpm(102.0)), (bpm(103.0), top)]
 }
-pub async fn lthr(st: &AppState) -> i64 {
+/// Threshold HR the athlete typed in (0 = none).
+pub async fn lthr_manual(st: &AppState) -> i64 {
     match st.db.setting_get("lthr").await { Ok(Some(v)) => v.parse().unwrap_or(0), _ => 0 }
+}
+/// Newest lactate-threshold HR that Garmin put on an activity, with its date.
+pub async fn lthr_garmin(st: &AppState) -> Option<(i64, String)> {
+    let (v, d) = st.db.activity_field_latest("lactateThresholdBpm").await.ok().flatten()?;
+    (80.0..230.0).contains(&v).then(|| (v.round() as i64, d))
+}
+/// Threshold HR in use: the typed value, else the one synced from Garmin, else 0.
+pub async fn lthr(st: &AppState) -> i64 {
+    let m = lthr_manual(st).await;
+    if m > 0 { m } else { lthr_garmin(st).await.map(|x| x.0).unwrap_or(0) }
 }
 pub async fn max_hr(st: &AppState) -> i64 {
     if let Ok(Some(v)) = st.db.setting_get("max_hr").await { if let Ok(n) = v.parse() { return n; } }
