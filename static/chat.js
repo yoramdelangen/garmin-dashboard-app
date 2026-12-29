@@ -8,6 +8,20 @@
   const box = (f) => f.querySelector("textarea[name=q]");
   const touch = () => window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
 
+  // Phones: while you type, hide the tab bar (it would sit under the keyboard) and keep the newest message above the box.
+  const root = document.documentElement;
+  const typing = () => !!document.activeElement && document.activeElement.matches && document.activeElement.matches("textarea.chatinput");
+  const syncKb = () => { root.classList.toggle("kb", touch() && typing()); };
+  document.addEventListener("focusin", (e) => {
+    if (!(e.target.matches && e.target.matches("textarea.chatinput"))) return;
+    syncKb();
+    if (msgs()) { setTimeout(down, 50); setTimeout(down, 350); } // once the keyboard has slid up
+  });
+  document.addEventListener("focusout", () => setTimeout(syncKb, 60));
+  if (window.visualViewport) window.visualViewport.addEventListener("resize", () => { if (typing() && msgs()) down(); });
+  // tapping Send must not take the focus away from the box, or the keyboard drops and the layout jumps
+  document.addEventListener("mousedown", (e) => { if (e.target.closest && e.target.closest(".sendbtn")) e.preventDefault(); });
+
   const grow = (t) => {
     t.style.height = "auto"; // CSS max-height caps it at 6 lines, then the box scrolls
     t.style.height = t.scrollHeight + 2 + "px";

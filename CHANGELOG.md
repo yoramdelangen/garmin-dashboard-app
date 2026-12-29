@@ -26,6 +26,7 @@ Rules: add a line under `## Unreleased` for every change you would notice as a u
 
 ### Changed
 - On iPhone the page scrolls under the clock and notch, with no coloured strip; the page title bar stays solid so text never shows through it. If the blur behind the clock comes back, tell us.
+- The message box in chats and on the plan looks like the Claude app: one rounded box that grows while you type, with a round send button inside it, in the style of your theme. On a phone the tab bar steps aside while the keyboard is open and the chat stays scrolled to the newest message.
 - On phones the version number is only shown at the bottom of the More pages, no longer under every page.
 - Text is a bit smaller on phones, in chats and tables most of all. The message box and the Send button line up, nothing shows below the floating tab bar in a chat, and the "..." button of a chat no longer jumps up when its menu opens.
 - The Plan tab and "AI training plans" are now one Training tab. It shows your plan as a table (your training days across, four weeks down, with week numbers). The weekly schedule is still there as "Weekly routine". The old addresses /plans and /schedule open the same page.

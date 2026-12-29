@@ -81,8 +81,10 @@ fn zone_table(zones: &[(i64, i64)], mark: Option<i64>) -> Markup {
 fn ask_box(action: &str, placeholder: &str) -> Markup {
     html! {
         form.askbox method="post" action=(action) {
-            textarea.chatinput name="q" rows="1" required maxlength="2000" placeholder=(placeholder) enterkeyhint="send" aria-label="Question for the coach" autocomplete="off" {}
-            button.btn aria-label="Send" { "Ask" }
+            div.composer {
+                textarea.chatinput name="q" rows="1" required maxlength="2000" placeholder=(placeholder) enterkeyhint="send" aria-label="Question for the coach" autocomplete="off" {}
+                button.sendbtn aria-label="Send" title="Send" { svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" { path d="M12 19V5M5 12l7-7 7 7" {} } }
+            }
         }
     }
 }

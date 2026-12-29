@@ -608,8 +608,10 @@ pub async fn session(State(st): State<Shared>, Path(id): Path<i64>, Query(q): Qu
         (block)
         @if ai { div data-init=(format!("@get('/session/{id}/events')")) hidden {} }
         form.chatform data-chat method="post" action=(format!("/session/{id}/ask")) data-on:submit=(format!("@post('/session/{id}/send', {{contentType: 'form'}})")) {
-            textarea.chatinput name="q" rows="1" placeholder="Message your coach" required maxlength="2000" autocomplete="off" enterkeyhint="send" aria-label="Message" disabled[!ai] {}
-            button.btn disabled[!ai] aria-label="Send" { "Send" }
+            div.composer {
+                textarea.chatinput name="q" rows="1" placeholder="Message your coach" required maxlength="2000" autocomplete="off" enterkeyhint="send" aria-label="Message" disabled[!ai] {}
+                button.sendbtn disabled[!ai] aria-label="Send" title="Send" { svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" { path d="M12 19V5M5 12l7-7 7 7" {} } }
+            }
         }
     }))
 }

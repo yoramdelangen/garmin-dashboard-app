@@ -461,3 +461,21 @@ details.rowmenu .menu .danger{color:#D95C5C}
 /* The "..." button keeps its size and place whether the menu is open or not (Safari moved it up when open) */
 details.rowmenu{display:block;flex:none;width:44px;height:44px;align-self:center;position:static}
 details.rowmenu summary{display:grid;width:44px;height:44px;margin:0}
+
+/* Message box like the Claude app: one rounded box, the text inside without its own border, a round send button at the bottom right. It grows upward with what you type. */
+.composer{flex:1;min-width:0;display:flex;align-items:flex-end;gap:8px;background:var(--card);border:1px solid var(--line2);border-radius:26px;padding:5px 5px 5px 18px;transition:border-color .15s}
+.composer:focus-within{border-color:var(--acc)}
+html .composer textarea.chatinput{flex:1;min-width:0;width:auto;background:transparent;border:0;outline:0;box-shadow:none;border-radius:0;padding:9px 0;min-height:0;max-height:calc(6 * 1.4em + 18px);line-height:1.4;resize:none;overflow-y:auto;scrollbar-width:thin}
+.sendbtn{flex:none;width:40px;height:40px;min-height:0;padding:0;border:0;border-radius:50%;background:var(--acc);color:var(--on);display:grid;place-items:center;cursor:pointer}
+.sendbtn svg{width:20px;height:20px}
+.sendbtn:disabled{opacity:.35;cursor:default}
+.composer:has(textarea:placeholder-shown) .sendbtn:not(:disabled){opacity:.5}
+html[data-theme=cockpit] .composer{border-radius:4px;background:#0F1618;border-color:#2B4447}
+html[data-theme=cockpit] .composer:focus-within{border-color:#3DF5E0}
+html[data-theme=cockpit] .sendbtn{border-radius:2px}
+
+/* Phones, keyboard open (class set by chat.js): the tab bar steps aside, the box sits right above the keyboard */
+@media (max-width:767px){
+  html.kb .tabs{display:none}
+  html.kb .chatform{padding-bottom:8px!important}
+}

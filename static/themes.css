@@ -167,3 +167,13 @@ html[data-theme=cockpit] .tabs a{font-family:"JetBrains Mono",monospace;font-siz
   html[data-theme=cockpit] .tabs a.on{background:#3DF5E01a;color:#3DF5E0}
   html[data-theme=paper] .tabs a.on{background:#E8E1D4}
 }
+
+/* Message box (.composer, .sendbtn) in the style of each theme */
+html[data-theme=aurora] .composer{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.2)}
+html[data-theme=aurora] .sendbtn{background:linear-gradient(90deg,#7C5CFF,#22D3EE);color:#fff;box-shadow:0 6px 18px rgba(124,92,255,.45)}
+html[data-theme=paper] .composer{border-radius:4px;background:#F8F5EF}
+html[data-theme=paper] .sendbtn{border-radius:3px}
+html[data-theme=orbit] .composer{background:#0b0b0b;border-color:#363636;border-radius:26px}
+html[data-theme=orbit] .sendbtn{background:#C6FF3D;color:#000}
+html[data-theme=pearl] .composer{background:#fff;border-color:#d9ccff;border-radius:24px}
+html[data-theme=pearl] .sendbtn{background:linear-gradient(135deg,#FF5CA8,#7B3CFF);color:#fff;box-shadow:0 8px 20px rgba(255,92,168,.4)}
