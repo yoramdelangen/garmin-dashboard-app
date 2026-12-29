@@ -7,6 +7,8 @@ use crate::{
 use anyhow::{bail, Result};
 use serde_json::{json, Value};
 
+mod edit;
+
 const MAX_STEPS: usize = 6;
 
 pub fn tools() -> Vec<ToolDef> {
@@ -92,6 +94,26 @@ pub fn tools() -> Vec<ToolDef> {
             schema: json!({"type":"object","properties":{"title":{"type":"string"},"from_workout":{"type":"string"},"to_workout":{"type":"string"},"reasons":{"type":"array","items":{"type":"string"}}},"required":["title","to_workout","reasons"]}),
         },
         ToolDef {
+            name: "add_goal",
+            description: "Add a goal to the athlete's goals (they can have several). ONLY when the athlete asked for it or agreed to it in this chat; then tell them exactly what was added. kind race: target is the finishing time (\"45:00\", \"1:45:00\") and distance_km is required; weight: target in kg; daily: target per day and metric (default steps); zone2: target is a percentage. deadline is YYYY-MM-DD (optional).",
+            schema: json!({"type":"object","properties":{"kind":{"type":"string","enum":["race","weight","daily","zone2"]},"target":{"type":["string","number"]},"distance_km":{"type":"number"},"metric":{"type":"string"},"name":{"type":"string"},"deadline":{"type":"string"}},"required":["kind","target"]}),
+        },
+        ToolDef {
+            name: "finish_goal",
+            description: "Mark a goal as done (it leaves the active goals). Only when the athlete says so. id comes from get_aims.",
+            schema: json!({"type":"object","properties":{"id":{"type":"integer"}},"required":["id"]}),
+        },
+        ToolDef {
+            name: "add_to_schedule",
+            description: "Put workouts on the weekly training schedule (creates the schedule and the workouts if they do not exist). ONLY when the athlete asked for a schedule or agreed to your proposal; then list exactly what you added. weekday 1=Mon..7=Sun (or a day name). kind: running, exercise or mobility. Check get_schedule first so you do not duplicate or clash with existing days, and check get_events for injuries. To change today's workout use recommend_change instead.",
+            schema: json!({"type":"object","properties":{"schedule_name":{"type":"string"},"slots":{"type":"array","maxItems":21,"items":{"type":"object","properties":{"weekday":{"type":["integer","string"]},"workout_name":{"type":"string"},"kind":{"type":"string","enum":["running","exercise","mobility"]},"minutes":{"type":"integer"},"details":{"type":"string"}},"required":["weekday","workout_name"]}}},"required":["slots"]}),
+        },
+        ToolDef {
+            name: "remove_from_schedule",
+            description: "Take one workout off the weekly schedule. Only when the athlete asks. slot_id is the id from get_schedule.",
+            schema: json!({"type":"object","properties":{"slot_id":{"type":"integer"}},"required":["slot_id"]}),
+        },
+        ToolDef {
             name: "remember",
             description: "Store a durable fact about the user (preference, injury, constraint, decision, insight) in long-term memory.",
             schema: json!({"type":"object","properties":{"kind":{"type":"string","enum":["preference","injury","constraint","decision","insight"]},"content":{"type":"string"}},"required":["kind","content"]}),
@@ -118,7 +140,9 @@ pub async fn system_prompt(st: &AppState) -> String {
          When asked for a plan, build it from recent load and recovery, keep progression sane (<=10% weekly volume increase, \
          easy/hard alternation, deload every 3-4 weeks) and save it with `save_plan`. \
          You are not a doctor: for pain, dizziness or illness advise rest and professional care. \
-         You can never change the schedule yourself: to change a workout call `recommend_change` and tell the user it waits for their approval. \
+         To change TODAY's workout call `recommend_change`: it only proposes, and you tell the user it waits for their approval. \
+         You CAN add goals (`add_goal`, `finish_goal`) and put workouts on the weekly schedule (`add_to_schedule`, `remove_from_schedule`), but only when the athlete asked for it or agreed to your proposal in this chat. \
+         Before scheduling, read `get_schedule` and `get_events`, never double-book a day, and keep hard days apart. After writing, say exactly what you added (days, workouts, goal) and that they can edit it on the Plan and Goals pages. Never claim you changed something unless the tool result says so. \
          Check open life events (injuries, night shifts, baby...) with `get_events` before recommending hard training.\n\n\
          The athlete may have SEVERAL goals at once. When asked what to target first, compare them with `get_aims` (target, current level, deadline, progress), \
          weigh deadlines, realism, injuries and recovery, say which can run in parallel and which conflict, then recommend an order.\n\n\
@@ -379,6 +403,10 @@ async fn run_tool(st: &AppState, name: &str, a: &Value) -> Result<Value> {
             json!({"remembered": true})
         }
         "recall" => Value::Array(st.db.recall(a["query"].as_str().unwrap_or(""), 10).await?),
+        "add_goal" => edit::add_goal(st, a).await?,
+        "finish_goal" => edit::finish_goal(st, a).await?,
+        "add_to_schedule" => edit::add_to_schedule(st, a).await?,
+        "remove_from_schedule" => edit::remove_from_schedule(st, a).await?,
         other => bail!("unknown tool {other}"),
     })
 }

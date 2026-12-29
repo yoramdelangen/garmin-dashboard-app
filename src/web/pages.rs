@@ -18,7 +18,7 @@ pub(super) fn s<'a>(v: &'a Value, k: &str) -> &'a str {
 pub(super) fn num(v: &Value, k: &str) -> Option<f64> {
     v[k].as_f64()
 }
-pub(super) fn parse_date(d: &str) -> Option<NaiveDate> {
+pub(crate) fn parse_date(d: &str) -> Option<NaiveDate> {
     NaiveDate::parse_from_str(d.get(..10).unwrap_or(d), "%Y-%m-%d").ok()
 }
 pub(super) fn today() -> NaiveDate {

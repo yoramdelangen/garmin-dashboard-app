@@ -22,7 +22,15 @@ class H(BaseHTTPRequestHandler):
         is_result = isinstance(last["content"], list) and last["content"] and last["content"][0].get("type") == "tool_result"
         text_in = last["content"] if isinstance(last["content"], str) else ""
         if is_result:
+            res = last["content"][0].get("content", "")
+            res = res if isinstance(res, str) else json.dumps(res)
+            if '"added":true' in res.replace(" ", ""):
+                return self._send({"content": [{"type": "text", "text": "Added it. You can edit it on the Goals and Plan pages."}]})
             return self._send({"content": [{"type": "text", "text": "I proposed that change. It waits for your approval."}]})
+        if "add_goal" in tools and "add a goal" in text_in.lower():
+            return self._send({"content": [{"type": "tool_use", "id": "tu2", "name": "add_goal", "input": {"kind": "race", "distance_km": 10, "target": "sub 45", "deadline": "2027-04-18"}}]})
+        if "add_to_schedule" in tools and "schedule my week" in text_in.lower():
+            return self._send({"content": [{"type": "tool_use", "id": "tu3", "name": "add_to_schedule", "input": {"schedule_name": "Spring block", "slots": [{"weekday": "Tuesday", "workout_name": "Spring tempo 8 km", "kind": "running", "minutes": 50}, {"weekday": 4, "workout_name": "Spring strength A", "kind": "strength", "minutes": 40, "details": "Squats 3x8\nCalf raises 3x12"}, {"weekday": "sat", "workout_name": "Spring long run", "kind": "running", "minutes": 90}]}}]})
         if "recommend_change" in tools and "easy run" in text_in.lower():
             return self._send({"content": [{"type": "tool_use", "id": "tu1", "name": "recommend_change", "input": {"title": "Swap today for an easy run", "from_workout": "Intervals", "to_workout": "Easy run, 40 min, zone 2", "reasons": ["You asked for it", "HRV is low"]}}]})
         if tools:

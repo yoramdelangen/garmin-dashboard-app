@@ -27,6 +27,17 @@ code $A -L -d 'q=Please+change+today+to+an+easy+run' $B/session/1/ask >/dev/null
 has "assistant reply shown in the session" "waits for your approval"
 curl -s $A $B/ | grep -q "Swap today for an easy run" && echo "ok   recommendation waits on Today" || { echo "FAIL no recommendation"; fail=1; }
 curl -s $A $B/schedule | grep -q "Intervals" && echo "ok   schedule not changed by the model" || { echo "FAIL schedule changed"; fail=1; }
+# the coach can add a goal and schedule workouts when asked (write tools are only for the app's own coach)
+code $A -L -d 'q=Please+add+a+goal+for+a+10k' $B/session/1/ask >/dev/null
+curl -s $A $B/goals | grep -q "10 km in 45:00" && echo "ok   coach added a goal" || { echo "FAIL coach add_goal"; fail=1; }
+curl -s $A $B/goals | grep -q "days left" && echo "ok   goal has its deadline" || { echo "FAIL goal deadline"; fail=1; }
+code $A -L -d 'q=Please+add+a+goal+for+a+10k+again' $B/session/1/ask >/dev/null
+[ "$(curl -s $A $B/goals | grep -o '10 km in 45:00' | wc -l | tr -d ' ')" = 1 ] && echo "ok   the same goal is not added twice" || { echo "FAIL duplicate goal"; fail=1; }
+code $A -L -d 'q=Please+schedule+my+week' $B/session/1/ask >/dev/null
+for w in "Spring tempo 8 km" "Spring strength A" "Spring long run" "Spring block"; do
+  curl -s $A $B/schedule | grep -q "$w" && echo "ok   scheduled: $w" || { echo "FAIL schedule missing: $w"; fail=1; }
+done
+curl -s $A $B/library | grep -q "Spring strength A" && echo "ok   new workouts are in the library" || { echo "FAIL library"; fail=1; }
 # live chat: send returns at once, the answer is written in the background and streamed over SSE
 code $A -X POST $B/session/new >/dev/null
 check "live send returns immediately" 200 "$(code $A -H 'Datastar-Request: true' -X POST $B/session/2/send -d 'q=How+did+I+sleep')"

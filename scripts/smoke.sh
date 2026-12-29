@@ -152,7 +152,7 @@ TOKEN=$(curl -s $A -X POST $B/settings/mcp-token | grep -o '<code[^>]*>[0-9a-f]*
 M="-H content-type:application/json -H Authorization:Bearer\ $TOKEN"
 check "mcp wrong token" 401 "$(code -X POST $B/mcp -H 'content-type: application/json' -H 'Authorization: Bearer nope' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')"
 check "mcp tools/list" 200 "$(code -X POST $B/mcp -H 'content-type: application/json' -H "Authorization: Bearer $TOKEN" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')"
-grep -q "recommend_change" "$DIR/out.html" && ! grep -q "save_plan\|log_event" "$DIR/out.html" && echo "ok   only read tools and recommend are exposed" || { echo "FAIL mcp tool list"; fail=1; }
+grep -q "recommend_change" "$DIR/out.html" && ! grep -q "save_plan\|log_event\|add_goal\|add_to_schedule\|remove_from_schedule\|finish_goal" "$DIR/out.html" && echo "ok   only read tools and recommend are exposed" || { echo "FAIL mcp tool list"; fail=1; }
 check "mcp refuses a write tool" 200 "$(code -X POST $B/mcp -H 'content-type: application/json' -H "Authorization: Bearer $TOKEN" -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"log_event","arguments":{"kind":"injury","title":"x"}}}')"
 grep -q "unknown tool" "$DIR/out.html" && echo "ok   write tool refused" || { echo "FAIL write tool allowed"; fail=1; }
 check "mcp recommend" 200 "$(code -X POST $B/mcp -H 'content-type: application/json' -H "Authorization: Bearer $TOKEN" -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"recommend_change","arguments":{"title":"Rest day","to_workout":"Rest","reasons":["tired"]}}}')"

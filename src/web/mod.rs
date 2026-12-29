@@ -2,6 +2,9 @@ mod changelog;
 mod login;
 mod passkey;
 mod twofa;
+
+pub(crate) use pages::parse_date;
+pub(crate) use pages2::{clean, parse_target};
 mod md;
 mod organise;
 mod pages;

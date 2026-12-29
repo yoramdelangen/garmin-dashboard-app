@@ -13,7 +13,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 const DAYS: [&str; 8] = ["", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-pub(super) fn clean(t: &str, max: usize) -> String {
+pub(crate) fn clean(t: &str, max: usize) -> String {
     t.trim().chars().filter(|c| !c.is_control()).take(max).collect()
 }
 fn int(t: &str, d: i64) -> i64 {
