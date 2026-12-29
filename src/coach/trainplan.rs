@@ -126,13 +126,17 @@ pub async fn cancel(st: &AppState, a: &Value) -> Result<Value> {
     Ok(json!({"cancelled": true}))
 }
 
-/// The athlete's five heart-rate zones as (low, high) bpm: the zones saved in the app, else derived from max HR.
+/// The athlete's five heart-rate zones as (low, high) bpm: the zones saved in the app, else derived from the threshold HR (Garmin percentages), else from max HR.
 pub async fn hr_zones(st: &AppState) -> Vec<(i64, i64)> {
     let z: Vec<(i64, i64)> = st.db.zones().await.unwrap_or_default().iter().filter_map(|r| Some((r["low"].as_f64()? as i64, r["high"].as_f64()? as i64))).collect();
     if z.len() == 5 {
         return z;
     }
     let m = crate::insights::max_hr(st).await;
+    let t = crate::insights::lthr(st).await;
+    if t > 0 {
+        return crate::insights::zones_from_lthr(t, m);
+    }
     if m > 0 { crate::insights::zones_from_max(m) } else { vec![] }
 }
 

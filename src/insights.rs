@@ -161,6 +161,16 @@ pub fn zones_from_max(max: i64) -> Vec<(i64, i64)> {
     let p = [(50, 60), (60, 70), (70, 80), (80, 90), (90, 100)];
     p.iter().map(|(a, b)| ((max as f64 * *a as f64 / 100.0).round() as i64, (max as f64 * *b as f64 / 100.0).round() as i64)).collect()
 }
+/// Garmin's default zones, as percentages of lactate-threshold heart rate (Z1 64-75, Z2 76-85, Z3 86-97, Z4 98-102, Z5 above 103).
+/// Z5 ends at max HR when that is known and above the threshold, else at 115% of it.
+pub fn zones_from_lthr(lthr: i64, max: i64) -> Vec<(i64, i64)> {
+    let bpm = |p: f64| (lthr as f64 * p / 100.0).round() as i64;
+    let top = if max > lthr { max } else { bpm(115.0) };
+    vec![(bpm(64.0), bpm(75.0)), (bpm(76.0), bpm(85.0)), (bpm(86.0), bpm(97.0)), (bpm(98.0), bpm(102.0)), (bpm(103.0), top)]
+}
+pub async fn lthr(st: &AppState) -> i64 {
+    match st.db.setting_get("lthr").await { Ok(Some(v)) => v.parse().unwrap_or(0), _ => 0 }
+}
 pub async fn max_hr(st: &AppState) -> i64 {
     if let Ok(Some(v)) = st.db.setting_get("max_hr").await { if let Ok(n) = v.parse() { return n; } }
     let since = (Local::now().date_naive() - Duration::days(365)).to_string();
@@ -284,6 +294,12 @@ mod tests {
         assert_eq!(z[0], (94, 113));
         assert_eq!(z[4], (169, 188));
         assert!(z.windows(2).all(|w| w[0].1 == w[1].0));
+    }
+    #[test]
+    fn zones_follow_garmin_threshold_percentages() {
+        let z = zones_from_lthr(170, 188);
+        assert_eq!(z, vec![(109, 128), (129, 145), (146, 165), (167, 173), (175, 188)]);
+        assert_eq!(zones_from_lthr(170, 0)[4], (175, 196));
     }
     #[test]
     fn riegel_scales_time_with_distance() {

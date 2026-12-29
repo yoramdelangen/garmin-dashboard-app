@@ -7,6 +7,7 @@ Rules: add a line under `## Unreleased` for every change you would notice as a u
 ## Unreleased
 
 ### Added
+- Heart-rate zones can follow Garmin's default setup: enter your lactate threshold heart rate on the Zones page and tap "Garmin zones from threshold" to get Z1 64-75%, Z2 76-85%, Z3 86-97%, Z4 98-102% and Z5 above 103%. The coach and the plan use these bpm ranges, and the zones are now named like Garmin's (Warm-up, Easy, Aerobic, Threshold, Maximum).
 - Training plans now work in heart-rate zones and tempos: every run has a zone (Z1-Z5 with your bpm range), a target pace and, for quality sessions, a structure such as warm-up, 4x4 min Z4, cool-down. The coach is told your zones and must follow them.
 - Tap a session in the plan calendar (or in Coming up) to see its details: duration, distance, zone and bpm, tempo, structure, and your zone table.
 - Ask the coach straight from the Training page and from every session: type in the box (it grows with your text), send, and you land in a chat that already knows your plan, with your question in it and the answer coming in. Empty chats about the plan show quick starter questions.

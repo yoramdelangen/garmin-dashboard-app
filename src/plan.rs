@@ -5,7 +5,7 @@ use chrono::{Datelike, Duration, NaiveDate};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
 
-pub const ZONE_NAMES: [&str; 5] = ["Recovery", "Easy aerobic", "Tempo", "Threshold", "VO2max"];
+pub const ZONE_NAMES: [&str; 5] = ["Warm-up", "Easy", "Aerobic", "Threshold", "Maximum"];
 pub const MAX_WEEKS: i64 = 14;
 pub const MAX_SESSIONS: usize = 100;
 /// Largest week-over-week volume increase.
