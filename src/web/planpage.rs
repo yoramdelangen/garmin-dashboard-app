@@ -1,4 +1,4 @@
-//! The Plan page: dated multi-week plans (drafts, adjustment proposals, the active plan as a 4-week calendar).
+//! The Training page: dated multi-week plans (drafts, adjustment proposals, the active plan as a 4-week calendar).
 use super::pages::{pill, s};
 use super::{views::layout, Res};
 use crate::{coach, plan, state::Shared};
@@ -191,8 +191,8 @@ pub async fn page(State(st): State<Shared>) -> Res<Markup> {
     let days = st.db.plan_days().await?;
     let routine = super::pages2::routine(&st).await?;
     let old = st.db.plans(10).await?;
-    Ok(layout("Plan", "schedule", html! {
-        header.top { h1 { "Plan" } }
+    Ok(layout("Training", "schedule", html! {
+        header.top { h1 { "Training" } }
         (b)
         details.card.fold open[!has_plan] {
             summary { b { @if has_plan { "Build a new plan" } @else { "Build a training plan" } } span.muted { " · the coach drafts it, you approve" } }
@@ -254,7 +254,7 @@ pub struct DaysForm {
 pub async fn days_save(State(st): State<Shared>, Form(f): Form<DaysForm>) -> Res<Redirect> {
     let g = Gen { goal: String::new(), aim_id: String::new(), weeks: 8, days_per_week: 4, d1: f.d1, d2: f.d2, d3: f.d3, d4: f.d4, d5: f.d5, d6: f.d6, d7: f.d7 };
     st.db.plan_days_set(&g.days()).await?;
-    Ok(Redirect::to("/schedule"))
+    Ok(Redirect::to("/training"))
 }
 pub async fn generate(State(st): State<Shared>, Form(f): Form<Gen>) -> Res<Markup> {
     let weeks = f.weeks.clamp(4, 12);
@@ -273,7 +273,7 @@ pub async fn generate(State(st): State<Shared>, Form(f): Form<Gen>) -> Res<Marku
     let prompt = format!(
         "Build a {weeks}-week DATED training plan with {days} sessions per week. Goal: {}{}. Start on {} (the plan must start tomorrow or later).{} \
          First check my recent activities, recovery, open events, schedule and aims with tools, then save the whole plan with ONE create_training_plan call (a draft). \
-         Do not activate it. Reply with a 3-sentence summary and say I should review and activate it on the Plan page.",
+         Do not activate it. Reply with a 3-sentence summary and say I should review and activate it on the Training page.",
         if goal.is_empty() { "see the linked aim".to_string() } else { goal },
         aim.map(|a| format!(" (aim_id {a})")).unwrap_or_default(),
         start,
@@ -285,37 +285,37 @@ pub async fn generate(State(st): State<Shared>, Form(f): Form<Gen>) -> Res<Marku
 
 pub async fn activate(State(st): State<Shared>, Path(id): Path<i64>) -> Res<Redirect> {
     st.db.plan_activate(id).await?;
-    Ok(Redirect::to("/schedule"))
+    Ok(Redirect::to("/training"))
 }
 pub async fn discard(State(st): State<Shared>, Path(id): Path<i64>) -> Res<Redirect> {
     st.db.plan_discard(id).await?;
-    Ok(Redirect::to("/schedule"))
+    Ok(Redirect::to("/training"))
 }
 pub async fn cancel(State(st): State<Shared>, Path(id): Path<i64>) -> Res<Redirect> {
     st.db.plan_cancel(id).await?;
-    Ok(Redirect::to("/schedule"))
+    Ok(Redirect::to("/training"))
 }
 pub async fn nudge_dismiss(State(st): State<Shared>, Path(id): Path<i64>) -> Res<Redirect> {
     st.db.nudge_set(id, "dismissed").await?;
-    Ok(Redirect::to("/schedule"))
+    Ok(Redirect::to("/training"))
 }
 /// The athlete said yes to a suggestion: the coach prepares a proposal (still needs a second approval).
 pub async fn nudge_accept(State(st): State<Shared>, Path(id): Path<i64>) -> Res<Redirect> {
-    let Some(n) = st.db.nudge_get(id).await?.filter(|n| n["status"] == "pending") else { return Ok(Redirect::to("/schedule")) };
+    let Some(n) = st.db.nudge_get(id).await?.filter(|n| n["status"] == "pending") else { return Ok(Redirect::to("/training")) };
     st.db.nudge_set(id, "accepted").await?;
     let prompt = format!(
         "The athlete agreed to adjust their active training plan (plan_id {}) because: {}. Read the plan with get_training_plan and their recent data and events, \
          then call adjust_training_plan with replacement sessions from {} to the end of the plan (easier where needed, keep the goal in sight). \
-         Do NOT activate anything: the athlete approves the before/after on the Plan page. Reply with 2 sentences on what you changed and why.",
+         Do NOT activate anything: the athlete approves the before/after on the Training page. Reply with 2 sentences on what you changed and why.",
         n["plan_id"], s(&n, "reason"), s(&n, "from_date")
     );
     if let Err(e) = coach::ask(&st, &prompt).await {
         tracing::warn!("re-plan proposal failed: {e:#}");
     }
-    Ok(Redirect::to("/schedule"))
+    Ok(Redirect::to("/training"))
 }
 
-/// Old address: the Plan tab now holds everything.
+/// Old address: the Training tab now holds everything.
 pub async fn old_address() -> Redirect {
-    Redirect::to("/schedule")
+    Redirect::to("/training")
 }

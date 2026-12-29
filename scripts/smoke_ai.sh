@@ -26,7 +26,7 @@ code $A -X POST $B/session/new >/dev/null
 code $A -L -d 'q=Please+change+today+to+an+easy+run' $B/session/1/ask >/dev/null
 has "assistant reply shown in the session" "waits for your approval"
 curl -s $A $B/ | grep -q "Swap today for an easy run" && echo "ok   recommendation waits on Today" || { echo "FAIL no recommendation"; fail=1; }
-curl -s $A $B/schedule | grep -q "Intervals" && echo "ok   schedule not changed by the model" || { echo "FAIL schedule changed"; fail=1; }
+curl -s $A $B/training | grep -q "Intervals" && echo "ok   schedule not changed by the model" || { echo "FAIL schedule changed"; fail=1; }
 # the coach can add a goal and schedule workouts when asked (write tools are only for the app's own coach)
 code $A -L -d 'q=Please+add+a+goal+for+a+10k' $B/session/1/ask >/dev/null
 curl -s $A $B/goals | grep -q "10 km in 45:00" && echo "ok   coach added a goal" || { echo "FAIL coach add_goal"; fail=1; }
@@ -35,7 +35,7 @@ code $A -L -d 'q=Please+add+a+goal+for+a+10k+again' $B/session/1/ask >/dev/null
 [ "$(curl -s $A $B/goals | grep -o '10 km in 45:00' | wc -l | tr -d ' ')" = 1 ] && echo "ok   the same goal is not added twice" || { echo "FAIL duplicate goal"; fail=1; }
 code $A -L -d 'q=Please+schedule+my+week' $B/session/1/ask >/dev/null
 for w in "Spring tempo 8 km" "Spring strength A" "Spring long run" "Spring block"; do
-  curl -s $A $B/schedule | grep -q "$w" && echo "ok   scheduled: $w" || { echo "FAIL schedule missing: $w"; fail=1; }
+  curl -s $A $B/training | grep -q "$w" && echo "ok   scheduled: $w" || { echo "FAIL schedule missing: $w"; fail=1; }
 done
 curl -s $A $B/library | grep -q "Spring strength A" && echo "ok   new workouts are in the library" || { echo "FAIL library"; fail=1; }
 # live chat: send returns at once, the answer is written in the background and streamed over SSE
@@ -69,25 +69,25 @@ curl -s $A $B/sessions > "$DIR/out.html"; grep -q "Summaries" "$DIR/out.html" &&
 curl -s $A "$B/sessions?bg=1" > "$DIR/out.html"; has "background session shown on request" "Summaries"
 # dated training plan: draft -> activate -> Today -> suggestion -> proposal -> approval
 code $A -L -d 'q=Please+build+a+bad+plan' $B/session/1/ask >/dev/null
-curl -s $A $B/schedule | grep -q "Spring 10k build" && { echo "FAIL a plan with a +60% week was saved"; fail=1; } || echo "ok   plan that breaks the ramp rule is rejected"
+curl -s $A $B/training | grep -q "Spring 10k build" && { echo "FAIL a plan with a +60% week was saved"; fail=1; } || echo "ok   plan that breaks the ramp rule is rejected"
 check "save training days" 303 "$(code $A -X POST $B/plans/days -d "$(for d in $(printf '%s\n' 2 4 6 $(date +%u) | sort -u); do printf 'd%s=1&' $d; done)")"
 code $A -L -d 'q=Please+build+a+dated+plan+start+today' $B/session/1/ask >/dev/null
-curl -s $A $B/schedule > "$DIR/out.html"; has "draft plan shown, changes nothing yet" "Draft · nothing changes until you activate"
+curl -s $A $B/training > "$DIR/out.html"; has "draft plan shown, changes nothing yet" "Draft · nothing changes until you activate"
 curl -s $A $B/ > "$DIR/out.html"; grep -q "Plan session today" "$DIR/out.html" && { echo "FAIL draft changed Today"; fail=1; } || echo "ok   draft does not touch Today"
 check "activate plan" 303 "$(code $A -X POST $B/plans/1/activate -d '')"
-curl -s $A $B/schedule > "$DIR/out.html"; has "calendar with week numbers" 'class="wk"'
+curl -s $A $B/training > "$DIR/out.html"; has "calendar with week numbers" 'class="wk"'
 has "plan is a table with day names" 'class="caltab"'
 has "training days shown" "Training days"
 grep -q "cd now" "$DIR/out.html" && { echo "FAIL old date cells"; fail=1; } || echo "ok   no date cells in the plan table"
 has "plan is active" "replaces your weekly schedule"
 curl -s $A $B/ > "$DIR/out.html"; has "Today shows the planned session" "Plan session today"
 code $A -L -d 'q=Please+suggest+a+replan' $B/session/1/ask >/dev/null
-curl -s $A $B/schedule > "$DIR/out.html"; has "suggestion waits for the athlete" "Suggestion · nothing changes until you approve"
+curl -s $A $B/training > "$DIR/out.html"; has "suggestion waits for the athlete" "Suggestion · nothing changes until you approve"
 check "accept suggestion" 200 "$(code $A -L -d '' $B/plans/nudge/1/accept)"
-curl -s $A $B/schedule > "$DIR/out.html"; has "coach proposal shown as before/after" "Proposed change · your plan stays as it is until you approve"
+curl -s $A $B/training > "$DIR/out.html"; has "coach proposal shown as before/after" "Proposed change · your plan stays as it is until you approve"
 has "proposal has the new sessions" "Recovery jog"
 check "approve change" 303 "$(code $A -X POST $B/plans/2/activate -d '')"
-curl -s $A $B/schedule > "$DIR/out.html"; grep -q "Proposed change" "$DIR/out.html" && { echo "FAIL proposal still pending"; fail=1; } || echo "ok   approved proposal merged into the plan"
+curl -s $A $B/training > "$DIR/out.html"; grep -q "Proposed change" "$DIR/out.html" && { echo "FAIL proposal still pending"; fail=1; } || echo "ok   approved proposal merged into the plan"
 has "plan now holds the adjustment" "Recovery jog"
 # prompts reach the model with tools
 grep -q '"tools": [1-9]' "$DIR/ai.log" && echo "ok   coach calls carried tools" || { echo "FAIL no tools sent"; fail=1; }

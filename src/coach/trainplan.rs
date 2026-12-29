@@ -49,7 +49,7 @@ pub async fn create(st: &AppState, a: &Value) -> Result<Value> {
     let summary: String = a["summary"].as_str().unwrap_or("").chars().take(600).collect();
     let n = sessions.len();
     let id = st.db.plan_create(&title, aim_id, &start, &end, &summary, None, goal, sessions).await?;
-    Ok(json!({"saved": true, "plan_id": id, "status": "draft", "sessions": n, "note": "This is a draft. It changes nothing until the athlete activates it on the Plan page (or tells you to activate it)."}))
+    Ok(json!({"saved": true, "plan_id": id, "status": "draft", "sessions": n, "note": "This is a draft. It changes nothing until the athlete activates it on the Training page (or tells you to activate it)."}))
 }
 
 pub async fn get(st: &AppState, a: &Value) -> Result<Value> {
@@ -93,7 +93,7 @@ pub async fn adjust(st: &AppState, a: &Value) -> Result<Value> {
     let title = format!("{} (adjusted)", old["title"].as_str().unwrap_or("Plan"));
     let summary: String = a["reason"].as_str().unwrap_or("").chars().take(600).collect();
     let id = st.db.plan_create(&title, old["aim_id"].as_i64(), &from.to_string(), &end, &summary, Some(old_id), goal, sessions).await?;
-    Ok(json!({"saved": true, "proposal_id": id, "status": "proposal", "note": "The current plan is unchanged. Tell the athlete the before/after is on the Plan page and waits for their approval."}))
+    Ok(json!({"saved": true, "proposal_id": id, "status": "proposal", "note": "The current plan is unchanged. Tell the athlete the before/after is on the Training page and waits for their approval."}))
 }
 
 pub async fn recommend_replan(st: &AppState, a: &Value) -> Result<Value> {
@@ -107,8 +107,8 @@ pub async fn recommend_replan(st: &AppState, a: &Value) -> Result<Value> {
     let id = st.db.nudge_add(&key, "coach", p["id"].as_i64().unwrap_or(0), &reason, &(today + Duration::days(1)).to_string(), 3).await?;
     match id {
         Some(_) => {
-            st.notify("recommendation", "Consider adjusting your plan", &reason, "/schedule").await?;
-            Ok(json!({"recommended": true, "note": "The athlete sees it on Today and the Plan page. Nothing changes until they say yes."}))
+            st.notify("recommendation", "Consider adjusting your plan", &reason, "/training").await?;
+            Ok(json!({"recommended": true, "note": "The athlete sees it on Today and the Training page. Nothing changes until they say yes."}))
         }
         None => Ok(json!({"recommended": false, "reason": "a similar suggestion was already made recently"})),
     }

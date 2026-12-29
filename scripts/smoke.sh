@@ -100,7 +100,7 @@ check "turn off needs a valid code" 303 "$(code -D $DIR/h -b $DIR/jar3 -X POST $
 grep -qi "twofa=bad" "$DIR/h" && echo "ok   bad code refused" || { echo "FAIL disable with bad code"; fail=1; }
 check "turn off with a recovery code" 303 "$(code -b $DIR/jar3 -X POST $B/2fa/disable -d "code=$R2")"
 check "Basic works again when off" 200 "$(code $A $B/settings)"
-for p in / /activity /sleep /notifications /more /memory /schedule /library /exercises /goals "/goals/plan?dist=10&target=45:00&weeks=12" /zones /gear /events /events/new /sessions /settings /running /plans /setup /static/app.css; do
+for p in / /activity /sleep /notifications /more /memory /training /library /exercises /goals "/goals/plan?dist=10&target=45:00&weeks=12" /zones /gear /events /events/new /sessions /settings /running /plans /setup /static/app.css; do
   check "GET $p" 200 "$(code $A -L "$B$p")"
 done
 # schedules + library + recommendation
@@ -117,8 +117,9 @@ curl -s $A $B/events?all=1 | grep -q "Closed" && echo "ok   injury closed after 
 check "add open injury" 200 "$(code $A -L -d 'kind=injury&title=Achilles&body_part=achilles&severity=2&start=2026-12-20&end=&impact=infer' $B/events)"
 curl -s $A $B/ | grep -q "Recommendation" && echo "ok   Today shows a recommendation" || { echo "FAIL no recommendation"; fail=1; }
 RID=$(curl -s $A $B/ | grep -o '/recommendation/[0-9]*/approve' | head -1 | cut -d/ -f3)
-check "schedule untouched before approval" 200 "$(code $A $B/schedule)"
+check "schedule untouched before approval" 200 "$(code $A $B/training)"
 grep -q "Intervals 6x800" "$DIR/out.html" && echo "ok   workout still planned before approval" || { echo "FAIL workout vanished"; fail=1; }
+check "old /schedule and /plans addresses redirect" 303 "$(code $A $B/schedule)$(code $A $B/plans | sed "s/303//")"
 check "approve recommendation" 303 "$(code $A -X POST $B/recommendation/$RID/approve)"
 check "decline after approve is a no-op" 303 "$(code $A -X POST $B/recommendation/$RID/decline)"
 curl -s $A $B/recommendation/$RID | grep -q "Status:" && echo "ok   stays approved" || { echo "FAIL status"; fail=1; }

@@ -53,7 +53,7 @@ pub(crate) fn bare(title: &str, body: Markup) -> Markup {
 }
 
 pub(crate) fn layout(title: &str, active: &str, body: Markup) -> Markup {
-    let nav = [("/", "Today", "today"), ("/activity", "Activity", "activity"), ("/coach", "Coach", "coach"), ("/schedule", "Plan", "schedule"), ("/more", "More", "more")];
+    let nav = [("/", "Today", "today"), ("/activity", "Activity", "activity"), ("/coach", "Coach", "coach"), ("/training", "Training", "schedule"), ("/more", "More", "more")];
     let active = match active { "running" => "activity", "plans" | "goals" | "setup" => "more", a => a };
     html! {
         (DOCTYPE)

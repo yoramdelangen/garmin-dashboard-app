@@ -49,7 +49,7 @@ fn row_icon(href: &str) -> &'static str {
     match href {
         h if h.starts_with("/sleep") => "<path d=\"M20 14A8 8 0 0 1 10 4a8 8 0 1 0 10 10z\"/>",
         h if h.starts_with("/notifications") => "<path d=\"M6 8a6 6 0 1 1 12 0c0 7 3 7 3 9H3c0-2 3-2 3-9zM10 21h4\"/>",
-        h if h.starts_with("/schedule") => "<rect x=\"4\" y=\"5\" width=\"16\" height=\"15\" rx=\"2\"/><path d=\"M4 10h16M9 3v4M15 3v4\"/>",
+        h if h.starts_with("/schedule") || h.starts_with("/training") => "<rect x=\"4\" y=\"5\" width=\"16\" height=\"15\" rx=\"2\"/><path d=\"M4 10h16M9 3v4M15 3v4\"/>",
         h if h.starts_with("/library") => "<path d=\"M3 9v6M6 7v10M18 7v10M21 9v6M6 12h12\"/>",
         h if h.starts_with("/exercise") => "<rect x=\"3\" y=\"6\" width=\"13\" height=\"12\" rx=\"2\"/><path d=\"M16 10l5-3v10l-5-3\"/>",
         h if h.starts_with("/goals") => "<circle cx=\"12\" cy=\"12\" r=\"9\"/><circle cx=\"12\" cy=\"12\" r=\"4\"/>",
@@ -95,10 +95,10 @@ pub async fn home_extras(st: &Shared) -> anyhow::Result<Markup> {
         }
         h2 { "Today's plan" }
         @if let Some(ps) = &plan_today {
-            @if ps.is_empty() && approved.is_empty() { a.item href="/schedule" { span.dot.rest {} div.grow { b { "Rest day" } span.muted { "Per your training plan" } } } }
+            @if ps.is_empty() && approved.is_empty() { a.item href="/training" { span.dot.rest {} div.grow { b { "Rest day" } span.muted { "Per your training plan" } } } }
             @for x in ps {
                 @let changed = approved.iter().any(|a| s(a, "from_workout") == s(x, "name"));
-                a.item href="/schedule" {
+                a.item href="/training" {
                     span class=(format!("cs {}", match s(x, "intensity") { "hard" => "hard", "moderate" => "mod", _ => "easy" })) {}
                     div.grow {
                         b style=(if changed || x["status"] == "skipped" { "text-decoration:line-through;opacity:.6" } else { "" }) { (s(x, "name")) @if x["status"] == "done" { " ✓" } }
@@ -108,7 +108,7 @@ pub async fn home_extras(st: &Shared) -> anyhow::Result<Markup> {
             }
         }
         @if slots.is_empty() && approved.is_empty() && plan_today.is_none() {
-            a.item href="/schedule" { div.grow { b { "Nothing planned today" } span.muted { "Add a workout to your schedule" } } }
+            a.item href="/training" { div.grow { b { "Nothing planned today" } span.muted { "Add a workout to your schedule" } } }
         }
         @for a in &approved { div.item { span.dot {} div.grow { b { (s(a, "to_workout")) } span.muted { "Approved change · was " (s(a, "from_workout")) } } } }
         @for x in &slots {

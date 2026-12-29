@@ -403,7 +403,7 @@ pub async fn replan_triggers(st: &AppState) -> Result<()> {
     }
     for (key, trigger, reason) in found {
         if st.db.nudge_add(&key, trigger, pid, &reason, &from, 7).await?.is_some() {
-            st.notify("recommendation", "Consider adjusting your plan", &format!("{reason} Want the coach to propose an easier week?"), "/schedule").await?;
+            st.notify("recommendation", "Consider adjusting your plan", &format!("{reason} Want the coach to propose an easier week?"), "/training").await?;
         }
     }
     Ok(())

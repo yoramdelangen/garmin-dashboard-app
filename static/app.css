@@ -9,7 +9,7 @@
   --warnbg:#3A2A0C;--warnfg:#FCD98A;--notebg:#2A2110;--noteline:#4A3A18;--notefg:#F3D9A0;--err:#F4A39B;--errbg:#3B1D1D;--bar:#3A4A47}}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;
+body{margin:0;background:var(--bg);color:var(--fg);font:1rem/1.45 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;
   padding-bottom:calc(76px + env(safe-area-inset-bottom))}
 main{max-width:760px;margin:0 auto;padding:16px 16px 8px;animation:rise .35s ease-out both}
 @keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
@@ -387,3 +387,17 @@ table.caltab{width:100%;border-collapse:separate;border-spacing:3px;table-layout
 .chips{display:flex;gap:6px;flex-wrap:wrap}.daychip{position:relative}.daychip input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer}
 .daychip span{display:grid;place-items:center;min-width:44px;min-height:44px;border-radius:22px;border:2px solid var(--line2);color:var(--mut);font-weight:600}
 .daychip input:checked+span{background:var(--acc);border-color:var(--acc);color:#fff}.daychip input:focus-visible+span{outline:2px solid var(--acc);outline-offset:2px}
+
+/* denser on desktop and tablet: smaller type, tighter cards and chat */
+@media (min-width:768px){
+  html{font-size:14px}
+  h1{font-size:1.45rem}
+  .card,.tile,.item,.ready{padding:10px 12px}.card,.item{margin:8px 0}.item{min-height:46px}
+  .bubble{padding:7px 12px;margin:6px 0}
+  .bubble.md table{font-size:.82rem}.bubble.md th,.bubble.md td{padding:3px 7px}
+  .bubble.md p{margin:.35em 0}.bubble.md li{margin:.1em 0}
+  h2{margin:1rem 0 .4rem}
+  .caltab td{height:44px}
+}
+@media (min-width:1100px){h1{font-size:1.55rem}main{padding:26px 36px 24px}}
+@media (min-width:768px){.days .item{min-height:36px;margin:3px 0;padding:4px 10px}}

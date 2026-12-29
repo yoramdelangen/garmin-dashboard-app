@@ -33,7 +33,7 @@ pub fn parse_time(t: &str) -> Option<f64> {
 }
 
 // ------------------------------------------------------------------ schedule + library
-/// The weekly routine (used on days no dated plan covers). Shown inside the Plan page.
+/// The weekly routine (used on days no dated plan covers). Shown inside the Training page.
 pub(super) async fn routine(st: &Shared) -> anyhow::Result<Markup> {
     let slots = st.db.week_slots().await?;
     let schedules = st.db.schedules().await?;
@@ -82,17 +82,17 @@ pub struct NewSchedule { name: String, kind: String }
 pub async fn schedule_new(State(st): State<Shared>, Form(f): Form<NewSchedule>) -> Res<Redirect> {
     let kind = if f.kind == "exercise" { "exercise" } else { "running" };
     if !clean(&f.name, 60).is_empty() { st.db.schedule_add(&clean(&f.name, 60), kind).await?; }
-    Ok(Redirect::to("/schedule"))
+    Ok(Redirect::to("/training"))
 }
 #[derive(Deserialize)]
 pub struct SlotForm { schedule_id: i64, workout_id: i64, weekday: i64 }
 pub async fn slot_add(State(st): State<Shared>, Form(f): Form<SlotForm>) -> Res<Redirect> {
     st.db.slot_add(f.schedule_id, f.workout_id, f.weekday).await?;
-    Ok(Redirect::to("/schedule"))
+    Ok(Redirect::to("/training"))
 }
 pub async fn slot_del(State(st): State<Shared>, Path(id): Path<i64>) -> Res<Redirect> {
     st.db.slot_del(id).await?;
-    Ok(Redirect::to("/schedule"))
+    Ok(Redirect::to("/training"))
 }
 
 pub async fn library(State(st): State<Shared>) -> Res<Markup> {
