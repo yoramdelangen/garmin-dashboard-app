@@ -21,6 +21,7 @@ Rules: add a line under `## Unreleased` for every change you would notice as a u
 - The coach suggests adjusting your plan after three short nights, three low-readiness days, a new injury or missed sessions. It only suggests: you say yes, review the before and after, and approve again.
 
 ### Changed
+- On iPhone the strip behind the clock and notch is now solid instead of blurred (an attempt based on a known iOS fix; tell us if it still blurs).
 - The Plan tab and "AI training plans" are now one Training tab. It shows your plan as a table (your training days across, four weeks down, with week numbers). The weekly schedule is still there as "Weekly routine". The old addresses /plans and /schedule open the same page.
 - On a desktop or tablet the text and spacing are smaller so more fits on screen.
 - Sleep shows as hours and minutes (6 h 36) instead of decimals.

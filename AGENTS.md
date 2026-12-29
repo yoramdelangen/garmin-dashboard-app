@@ -114,6 +114,12 @@ Planned work is tracked in `ROADMAP.md` (keep it updated). Older notes:
 - UI density: phone sizes stay; from 768px the root font is 14px and cards/chat/tables are tighter. Touch targets stay >= 44px.
 - Workflow: one commit per feature, commit only when asked, the owner pushes (the dev VM has no SSH). Never read or print `secrets/`, `.env`, `.env.db`; never ask for secrets in chat.
 
+## iOS PWA status bar / notch blur (iOS 26+ Liquid Glass)
+- Problem: iOS draws a frosted scroll-edge blur behind the status bar of an installed PWA. Fix (from https://github.com/rexdotsh/ios-pwa-top-blur, tested there on iOS 27 and the 27.2 Simulator, NOT yet verified in this app on a real device): WebKit hides the blur when a full-width, opaque, fixed or sticky element covers the top strip, and it takes the status bar colour from it. No JS.
+- What we do: `div.safetop` is the first element in `<body>` (`views.rs`, also on bare pages): `position:fixed; top:0; left:0; right:0; height:env(safe-area-inset-top); background:var(--bg)`; `main` gets `padding-top: calc(Npx + env(safe-area-inset-top))`; the sticky page header `.top` uses `top: env(safe-area-inset-top)`. All in `static/app.css` (end of file).
+- Rules: keep `viewport-fit=cover`; NEVER add `apple-mobile-web-app-status-bar-style=black-translucent` (the blur then stays); do not put `backdrop-filter` on the top bar (the status bar then takes the page background instead of the bar colour); the top element must stay opaque and full width; prefer `100dvh` over `100vh`.
+- Caveats from the reference: changing the status-bar meta tag needs a fresh Home Screen install (delete the icon and re-add; may erase sign-in and notification permission), CSS-only changes do not. Switching light/dark live may not update the bar until relaunch. If this does not work on a device, check the reference's diagnostic and update this section with what was found.
+
 ## Functionality map
 - Today `/` (readiness, check-in, today's plan or weekly workout, goals, ask the coach), Activity `/activity` `/sleep` `/running` `/activity/{id}`, Coach `/coach` + chats `/session/*` (live SSE answers, names, pins, tags), Training `/training` (plans, calendar table, suggestions, weekly routine, generator), More `/more` (goals `/goals`, events/injuries, gear, zones, workout library `/library`, exercises, memory, notifications, What's new, MCP, Settings).
 - Settings: AI provider and model, sign-in (password, passkeys, 2FA, QR), push, appearance (6 themes), app version and "Check for updates".

@@ -401,3 +401,12 @@ table.caltab{width:100%;border-collapse:separate;border-spacing:3px;table-layout
 }
 @media (min-width:1100px){h1{font-size:1.55rem}main{padding:26px 36px 24px}}
 @media (min-width:768px){.days .item{min-height:36px;margin:3px 0;padding:4px 10px}}
+
+/* iOS PWA: no blur behind the status bar. WebKit paints a solid strip when a full-width, opaque, fixed element sits at the very top
+   (reference: https://github.com/rexdotsh/ios-pwa-top-blur). Needs viewport-fit=cover and NO apple-mobile-web-app-status-bar-style=black-translucent. */
+.safetop{position:fixed;top:0;left:0;right:0;height:env(safe-area-inset-top);background:var(--bg);z-index:60;pointer-events:none}
+main{padding-top:calc(20px + env(safe-area-inset-top))}
+@media (min-width:768px){main{padding-top:28px}}
+@media (min-width:1100px){main{padding-top:26px}}
+.top{top:env(safe-area-inset-top)}
+main.bare{padding-top:calc(24px + env(safe-area-inset-top))}
