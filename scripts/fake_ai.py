@@ -62,7 +62,9 @@ class H(BaseHTTPRequestHandler):
         m = re.search(r"plan_id (\d+)\).*? from (\d{4}-\d\d-\d\d)", text_in)
         if "adjust_training_plan" in tools and m:
             d = datetime.date.fromisoformat(m.group(2))
-            ss = [{"date": (d + datetime.timedelta(days=i)).isoformat(), "name": "Recovery jog", "kind": "running", "intensity": "easy", "minutes": 25} for i in (0, 2)]
+            ds = [d + datetime.timedelta(days=i) for i in range(10)]
+            ds = [x for x in ds if x.weekday() in (1, 3, 5)][:2]  # Tue, Thu, Sat: the days the smoke test prefers
+            ss = [{"date": x.isoformat(), "name": "Recovery jog", "kind": "running", "intensity": "easy", "minutes": 25} for x in ds]
             return self._send({"content": [{"type": "tool_use", "id": "tp2", "name": "adjust_training_plan", "input": {"plan_id": int(m.group(1)), "from_date": m.group(2), "reason": "Easier days after short nights", "sessions": ss}}]})
         if "add_goal" in tools and "add a goal" in text_in.lower():
             return self._send({"content": [{"type": "tool_use", "id": "tu2", "name": "add_goal", "input": {"kind": "race", "distance_km": 10, "target": "sub 45", "deadline": "2027-04-18"}}]})

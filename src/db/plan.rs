@@ -171,6 +171,14 @@ impl Db {
         .await
     }
 
+    /// The athlete's preferred training weekdays (1 = Monday). Empty = any day.
+    pub async fn plan_days(&self) -> Result<Vec<u32>> {
+        Ok(crate::plan::parse_days(&self.setting_get("plan_days").await?.unwrap_or_default()))
+    }
+    pub async fn plan_days_set(&self, days: &[u32]) -> Result<()> {
+        self.setting_put("plan_days", &days.iter().map(|d| d.to_string()).collect::<Vec<_>>().join(",")).await
+    }
+
     // ---- nudges
     /// Records a nudge unless this situation (`key`) already has one, or the same kind of nudge was made in the last `cooldown_days`.
     pub async fn nudge_add(&self, key: &str, trigger: &str, plan_id: i64, reason: &str, from_date: &str, cooldown_days: i64) -> Result<Option<i64>> {

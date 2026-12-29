@@ -69,21 +69,25 @@ curl -s $A $B/sessions > "$DIR/out.html"; grep -q "Summaries" "$DIR/out.html" &&
 curl -s $A "$B/sessions?bg=1" > "$DIR/out.html"; has "background session shown on request" "Summaries"
 # dated training plan: draft -> activate -> Today -> suggestion -> proposal -> approval
 code $A -L -d 'q=Please+build+a+bad+plan' $B/session/1/ask >/dev/null
-curl -s $A $B/plans | grep -q "Spring 10k build" && { echo "FAIL a plan with a +60% week was saved"; fail=1; } || echo "ok   plan that breaks the ramp rule is rejected"
+curl -s $A $B/schedule | grep -q "Spring 10k build" && { echo "FAIL a plan with a +60% week was saved"; fail=1; } || echo "ok   plan that breaks the ramp rule is rejected"
+check "save training days" 303 "$(code $A -X POST $B/plans/days -d "$(for d in $(printf '%s\n' 2 4 6 $(date +%u) | sort -u); do printf 'd%s=1&' $d; done)")"
 code $A -L -d 'q=Please+build+a+dated+plan+start+today' $B/session/1/ask >/dev/null
-curl -s $A $B/plans > "$DIR/out.html"; has "draft plan shown, changes nothing yet" "Draft · nothing changes until you activate"
+curl -s $A $B/schedule > "$DIR/out.html"; has "draft plan shown, changes nothing yet" "Draft · nothing changes until you activate"
 curl -s $A $B/ > "$DIR/out.html"; grep -q "Plan session today" "$DIR/out.html" && { echo "FAIL draft changed Today"; fail=1; } || echo "ok   draft does not touch Today"
 check "activate plan" 303 "$(code $A -X POST $B/plans/1/activate -d '')"
-curl -s $A $B/plans > "$DIR/out.html"; has "calendar with week numbers" 'class="wk"'
+curl -s $A $B/schedule > "$DIR/out.html"; has "calendar with week numbers" 'class="wk"'
+has "plan is a table with day names" 'class="caltab"'
+has "training days shown" "Training days"
+grep -q "cd now" "$DIR/out.html" && { echo "FAIL old date cells"; fail=1; } || echo "ok   no date cells in the plan table"
 has "plan is active" "replaces your weekly schedule"
 curl -s $A $B/ > "$DIR/out.html"; has "Today shows the planned session" "Plan session today"
 code $A -L -d 'q=Please+suggest+a+replan' $B/session/1/ask >/dev/null
-curl -s $A $B/plans > "$DIR/out.html"; has "suggestion waits for the athlete" "Suggestion · nothing changes until you approve"
+curl -s $A $B/schedule > "$DIR/out.html"; has "suggestion waits for the athlete" "Suggestion · nothing changes until you approve"
 check "accept suggestion" 200 "$(code $A -L -d '' $B/plans/nudge/1/accept)"
-curl -s $A $B/plans > "$DIR/out.html"; has "coach proposal shown as before/after" "Proposed change · your plan stays as it is until you approve"
+curl -s $A $B/schedule > "$DIR/out.html"; has "coach proposal shown as before/after" "Proposed change · your plan stays as it is until you approve"
 has "proposal has the new sessions" "Recovery jog"
 check "approve change" 303 "$(code $A -X POST $B/plans/2/activate -d '')"
-curl -s $A $B/plans > "$DIR/out.html"; grep -q "Proposed change" "$DIR/out.html" && { echo "FAIL proposal still pending"; fail=1; } || echo "ok   approved proposal merged into the plan"
+curl -s $A $B/schedule > "$DIR/out.html"; grep -q "Proposed change" "$DIR/out.html" && { echo "FAIL proposal still pending"; fail=1; } || echo "ok   approved proposal merged into the plan"
 has "plan now holds the adjustment" "Recovery jog"
 # prompts reach the model with tools
 grep -q '"tools": [1-9]' "$DIR/ai.log" && echo "ok   coach calls carried tools" || { echo "FAIL no tools sent"; fail=1; }

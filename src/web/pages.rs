@@ -95,10 +95,10 @@ pub async fn home_extras(st: &Shared) -> anyhow::Result<Markup> {
         }
         h2 { "Today's plan" }
         @if let Some(ps) = &plan_today {
-            @if ps.is_empty() && approved.is_empty() { a.item href="/plans" { span.dot.rest {} div.grow { b { "Rest day" } span.muted { "Per your training plan" } } } }
+            @if ps.is_empty() && approved.is_empty() { a.item href="/schedule" { span.dot.rest {} div.grow { b { "Rest day" } span.muted { "Per your training plan" } } } }
             @for x in ps {
                 @let changed = approved.iter().any(|a| s(a, "from_workout") == s(x, "name"));
-                a.item href="/plans" {
+                a.item href="/schedule" {
                     span class=(format!("cs {}", match s(x, "intensity") { "hard" => "hard", "moderate" => "mod", _ => "easy" })) {}
                     div.grow {
                         b style=(if changed || x["status"] == "skipped" { "text-decoration:line-through;opacity:.6" } else { "" }) { (s(x, "name")) @if x["status"] == "done" { " ✓" } }
@@ -416,10 +416,8 @@ pub async fn more(State(st): State<Shared>) -> Res<Markup> {
         (row("/notifications", "Notifications", "Summaries and recommendations", if unread > 0 { pill(&unread.to_string(), "") } else { html!{} }))
         (row("/memory", "4-week memory", "Raw numbers the coach remembers", html!{}))
         h2 { "Training" }
-        (row("/schedule", "Schedules", "Running and exercises, combined", html!{}))
         (row("/library", "Workout library", "Saved workouts", html!{}))
         (row("/exercises", "Exercise database", "How-to for each exercise", html!{}))
-        (row("/plans", "AI training plans", "Generate a plan for a goal", html!{}))
         h2 { "You" }
         (row("/goals", "Goals", "Several at once, with a planner", html!{}))
         (row("/zones", "Heart-rate zones", "Defined here", html!{}))

@@ -42,7 +42,7 @@ pub async fn create(st: &AppState, a: &Value) -> Result<Value> {
     let sessions = plan::sessions_from_json(&a["sessions"]).map_err(anyhow::Error::msg)?;
     let aim_id = a["aim_id"].as_i64();
     let goal = deadline_of(st, aim_id).await?;
-    let problems = plan::validate(&sessions, &start, &end, goal.as_deref(), &blocked_dates(st).await?, Local::now().date_naive());
+    let problems = plan::validate(&sessions, &start, &end, goal.as_deref(), &blocked_dates(st).await?, &st.db.plan_days().await?, Local::now().date_naive());
     if !problems.is_empty() {
         return Ok(json!({"saved": false, "problems": problems, "hint": "fix these and call create_training_plan again with the whole plan"}));
     }
@@ -84,7 +84,7 @@ pub async fn adjust(st: &AppState, a: &Value) -> Result<Value> {
     let end = old["end_date"].as_str().unwrap_or("").to_string();
     let sessions = plan::sessions_from_json(&a["sessions"]).map_err(anyhow::Error::msg)?;
     let goal = old["goal_deadline"].as_str().map(String::from);
-    let problems = plan::validate(&sessions, &from.to_string(), &end, goal.as_deref(), &blocked_dates(st).await?, today);
+    let problems = plan::validate(&sessions, &from.to_string(), &end, goal.as_deref(), &blocked_dates(st).await?, &st.db.plan_days().await?, today);
     // the ramp rule needs the weeks before `from`, which are not part of this proposal
     let problems: Vec<String> = problems.into_iter().filter(|p| !p.contains("taper") || sessions.len() > 6).collect();
     if !problems.is_empty() {
@@ -107,7 +107,7 @@ pub async fn recommend_replan(st: &AppState, a: &Value) -> Result<Value> {
     let id = st.db.nudge_add(&key, "coach", p["id"].as_i64().unwrap_or(0), &reason, &(today + Duration::days(1)).to_string(), 3).await?;
     match id {
         Some(_) => {
-            st.notify("recommendation", "Consider adjusting your plan", &reason, "/plans").await?;
+            st.notify("recommendation", "Consider adjusting your plan", &reason, "/schedule").await?;
             Ok(json!({"recommended": true, "note": "The athlete sees it on Today and the Plan page. Nothing changes until they say yes."}))
         }
         None => Ok(json!({"recommended": false, "reason": "a similar suggestion was already made recently"})),

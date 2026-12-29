@@ -163,7 +163,9 @@ pub async fn system_prompt(st: &AppState) -> String {
     let mut aims = vec![];
     for a in st.db.aims().await.unwrap_or_default() { aims.push(crate::insights::aim_view(st, &a).await); }
     let today = chrono::Local::now().format("%A %Y-%m-%d");
-    format!(
+    let days = st.db.plan_days().await.unwrap_or_default();
+    let days_line = if days.is_empty() { String::new() } else { format!("\n\nTRAINING DAYS the athlete prefers: {}. Plan sessions ONLY on these days; the rest are rest days.", crate::plan::day_list(&days)) };
+    let prompt = format!(
         "You are a personal running/fitness coach and data analyst for ONE athlete, backed by their Garmin data.\n\
          Today is {today}. Be concise, specific and motivating; cite numbers from the data. \
          ALWAYS fetch data with tools before making claims about the athlete's state; never invent metrics. \
@@ -180,7 +182,8 @@ pub async fn system_prompt(st: &AppState) -> String {
         serde_json::to_string(&memories).unwrap_or_default(),
         serde_json::to_string(&goals).unwrap_or_default(),
         serde_json::to_string(&aims).unwrap_or_default(),
-    )
+    );
+    format!("{prompt}{days_line}")
 }
 
 /// One user turn -> run the tool loop -> final assistant text. Persists the exchange.

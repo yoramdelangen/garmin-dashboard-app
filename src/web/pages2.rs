@@ -33,13 +33,13 @@ pub fn parse_time(t: &str) -> Option<f64> {
 }
 
 // ------------------------------------------------------------------ schedule + library
-pub async fn schedule(State(st): State<Shared>) -> Res<Markup> {
+/// The weekly routine (used on days no dated plan covers). Shown inside the Plan page.
+pub(super) async fn routine(st: &Shared) -> anyhow::Result<Markup> {
     let slots = st.db.week_slots().await?;
     let schedules = st.db.schedules().await?;
     let workouts = st.db.workouts().await?;
     let wd = chrono::Datelike::weekday(&today()).number_from_monday() as i64;
-    Ok(layout("Plan", "schedule", html! {
-        (header("Schedules", "Combined week", None))
+    Ok(html! {
         div.legend { span { i style="background:var(--acc)" {} "Running" } span { i style="background:#E0A93B" {} "Exercises" } }
         div.days {
             @for d in 1..=7_i64 {
@@ -75,7 +75,7 @@ pub async fn schedule(State(st): State<Shared>) -> Res<Markup> {
             button.btn.ghost.full { "Create schedule" }
         }
         @if !schedules.is_empty() { p.muted { "Schedules: " @for (i, x) in schedules.iter().enumerate() { @if i > 0 { ", " } (s(x, "name")) } } }
-    }))
+    })
 }
 #[derive(Deserialize)]
 pub struct NewSchedule { name: String, kind: String }

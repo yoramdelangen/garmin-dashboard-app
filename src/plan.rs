@@ -75,7 +75,7 @@ pub fn weekly(sessions: &[NewSession], start: NaiveDate, end: NaiveDate) -> Vec<
 }
 
 /// Returns every broken rule. `blocked` are dates with an open event (injury, trip…) that must stay free.
-pub fn validate(sessions: &[NewSession], start: &str, end: &str, goal_deadline: Option<&str>, blocked: &[String], today: NaiveDate) -> Vec<String> {
+pub fn validate(sessions: &[NewSession], start: &str, end: &str, goal_deadline: Option<&str>, blocked: &[String], days: &[u32], today: NaiveDate) -> Vec<String> {
     let mut bad = vec![];
     let (Some(st), Some(en)) = (pd(start), pd(end)) else { return vec!["start and end must be dates (YYYY-MM-DD)".into()] };
     if en < st {
@@ -105,6 +105,9 @@ pub fn validate(sessions: &[NewSession], start: &str, end: &str, goal_deadline: 
         let Some(d) = pd(&s.date) else { bad.push(format!("bad date {}", s.date)); continue };
         if d < st || d > en {
             bad.push(format!("{} ({}) lies outside the plan dates", s.name, s.date));
+        }
+        if !days.is_empty() && !days.contains(&d.weekday().number_from_monday()) {
+            bad.push(format!("{} on {} is not one of the athlete's training days ({})", s.name, s.date, day_list(days)));
         }
         if blocked.contains(s.date.as_str()) {
             bad.push(format!("{} on {} falls on a day blocked by an open event", s.name, s.date));
@@ -164,6 +167,18 @@ pub fn validate(sessions: &[NewSession], start: &str, end: &str, goal_deadline: 
     bad
 }
 
+/// "2,4,6" -> [2,4,6]; ignores anything else.
+pub fn parse_days(csv: &str) -> Vec<u32> {
+    let mut v: Vec<u32> = csv.split(',').filter_map(|x| x.trim().parse().ok()).filter(|d| (1..=7).contains(d)).collect();
+    v.sort_unstable();
+    v.dedup();
+    v
+}
+pub const DAY_NAMES: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+pub fn day_list(days: &[u32]) -> String {
+    days.iter().map(|d| DAY_NAMES[(*d as usize - 1).min(6)]).collect::<Vec<_>>().join(", ")
+}
+
 /// ISO week label such as "W01".
 pub fn week_label(d: NaiveDate) -> String {
     format!("W{:02}", d.iso_week().week())
@@ -186,33 +201,33 @@ mod tests {
     #[test]
     fn accepts_gentle_ramp_and_rejects_thirty_percent() {
         let ok = weekly_plan(&[100, 108, 115, 90]);
-        assert!(validate(&ok, "2027-01-04", "2027-01-31", None, &[], d("2027-01-01")).is_empty());
+        assert!(validate(&ok, "2027-01-04", "2027-01-31", None, &[], &[], d("2027-01-01")).is_empty());
         let bad = weekly_plan(&[100, 140, 115, 90]);
-        let e = validate(&bad, "2027-01-04", "2027-01-31", None, &[], d("2027-01-01"));
+        let e = validate(&bad, "2027-01-04", "2027-01-31", None, &[], &[], d("2027-01-01"));
         assert!(e.iter().any(|x| x.contains("above")), "{e:?}");
     }
     #[test]
     fn hard_days_not_adjacent_and_blocked_days_kept_free() {
         let v = vec![s("2027-01-05", "hard", 40), s("2027-01-06", "hard", 40)];
-        let e = validate(&v, "2027-01-04", "2027-01-10", None, &["2027-01-06".into()], d("2027-01-01"));
+        let e = validate(&v, "2027-01-04", "2027-01-10", None, &["2027-01-06".into()], &[], d("2027-01-01"));
         assert!(e.iter().any(|x| x.contains("consecutive")));
         assert!(e.iter().any(|x| x.contains("blocked")));
     }
     #[test]
     fn must_end_by_goal_and_not_start_in_past() {
         let v = vec![s("2027-01-05", "easy", 30)];
-        let e = validate(&v, "2027-01-04", "2027-02-20", Some("2027-02-01"), &[], d("2027-01-10"));
+        let e = validate(&v, "2027-01-04", "2027-02-20", Some("2027-02-01"), &[], &[], d("2027-01-10"));
         assert!(e.iter().any(|x| x.contains("goal date")));
         assert!(e.iter().any(|x| x.contains("past")));
     }
     #[test]
     fn deload_and_taper_are_required() {
         let flat = weekly_plan(&[100, 105, 110, 115, 120, 125]);
-        let e = validate(&flat, "2027-01-04", "2027-02-14", Some("2027-02-14"), &[], d("2027-01-01"));
+        let e = validate(&flat, "2027-01-04", "2027-02-14", Some("2027-02-14"), &[], &[], d("2027-01-01"));
         assert!(e.iter().any(|x| x.contains("lighter week")), "{e:?}");
         assert!(e.iter().any(|x| x.contains("taper")), "{e:?}");
         let good = weekly_plan(&[100, 108, 116, 90, 105, 70]);
-        assert!(validate(&good, "2027-01-04", "2027-02-14", Some("2027-02-14"), &[], d("2027-01-01")).is_empty());
+        assert!(validate(&good, "2027-01-04", "2027-02-14", Some("2027-02-14"), &[], &[], d("2027-01-01")).is_empty());
     }
     #[test]
     fn json_is_parsed_tolerantly() {
@@ -220,6 +235,15 @@ mod tests {
         let r = sessions_from_json(&v).unwrap();
         assert_eq!((r[0].kind.as_str(), r[0].intensity.as_str()), ("exercise", "hard"));
         assert!(sessions_from_json(&serde_json::json!([{"date":"soon","name":"x"}])).is_err());
+    }
+    #[test]
+    fn sessions_only_on_training_days() {
+        let v = vec![s("2027-01-05", "easy", 30), s("2027-01-07", "easy", 30)]; // Tue, Thu
+        assert!(validate(&v, "2027-01-04", "2027-01-10", None, &[], &[2, 4], d("2027-01-01")).is_empty());
+        let e = validate(&v, "2027-01-04", "2027-01-10", None, &[], &[2, 6], d("2027-01-01"));
+        assert!(e.iter().any(|x| x.contains("training days")), "{e:?}");
+        assert_eq!(parse_days("6, 2,2,9,x"), vec![2, 6]);
+        assert_eq!(day_list(&[1, 7]), "Monday, Sunday");
     }
     #[test]
     fn week_labels() {
