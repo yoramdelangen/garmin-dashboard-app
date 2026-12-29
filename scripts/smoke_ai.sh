@@ -51,6 +51,7 @@ curl -s $A $B/sessions | grep -o 'aria-pressed="true"' | head -1 | grep -q true 
 check "pin ignores unsafe redirect" 303 "$(code $A -X POST $B/session/$CH/pin -d 'next=//evil.example')"
 curl -s -D - -o /dev/null $A -X POST $B/session/$CH/pin -d 'next=//evil.example' | grep -qi "location: /sessions" && echo "ok   unsafe next replaced" || { echo "FAIL open redirect"; fail=1; }
 check "rename" 303 "$(code $A -X POST $B/session/$CH/rename -d 'title=Spring+marathon')"
+curl -s $A $B/session/$CH | grep -q 'class="titleform"' && echo "ok   title has an inline rename form" || { echo "FAIL inline rename form"; fail=1; }
 curl -s $A "$B/sessions?tag=1" | grep -q "Spring marathon" && echo "ok   tag filter finds the chat" || { echo "FAIL tag filter"; fail=1; }
 # sessions: the automatic summaries session is stored but hidden
 curl -s $A $B/sessions > "$DIR/out.html"; grep -q "Summaries" "$DIR/out.html" && { echo "FAIL background session listed"; fail=1; } || echo "ok   background session hidden"

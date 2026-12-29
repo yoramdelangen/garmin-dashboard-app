@@ -576,7 +576,23 @@ pub async fn session(State(st): State<Shared>, Path(id): Path<i64>, Query(q): Qu
     let (pills, tools) = super::organise::session_tools(&st, id, s(&sess, "title"), q.err.as_deref()).await?;
     Ok(layout("Coach", "coach", html! {
         aside.sesslist aria-label="Chats" { h2 style="margin-top:0" { "Chats" } (list) }
-        div.top { div { p.sub { "Coach" } h1 { (s(&sess, "title")) } } a.btn.ghost.sesslink href="/sessions" { "Chats" } }
+        div.top {
+            div.titlebox data-signals="{renaming: false}" {
+                p.sub { "Coach" }
+                h1.ttl data-show="!$renaming" title="Rename this chat" data-on:click="$renaming = true; setTimeout(() => { const i = document.getElementById('ttlin'); i.focus(); i.select() }, 30)" {
+                    span { (s(&sess, "title")) }
+                    button.editbtn type="button" aria-label="Rename this chat" {
+                        svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" { path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" {} }
+                    }
+                }
+                form.titleform method="post" action=(format!("/session/{id}/rename")) data-show="$renaming" style="display:none" data-on:keydown="evt.key === 'Escape' && ($renaming = false)" {
+                    input #ttlin type="text" name="title" value=(s(&sess, "title")) maxlength="80" required aria-label="Chat name";
+                    button.btn type="submit" { "Save" }
+                    button.btn.ghost type="button" data-on:click="$renaming = false" { "Discard" }
+                }
+            }
+            a.btn.ghost.sesslink href="/sessions" { "Chats" }
+        }
         (pills)
         (tools)
         @if !ai { div.card.note { "The coach needs an AI. " a href="/setup" { "Connect one" } " (optional). Everything else works without it." } }
