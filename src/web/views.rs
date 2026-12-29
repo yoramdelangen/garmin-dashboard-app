@@ -197,36 +197,6 @@ pub fn bubble(role: &str, text: &str) -> Markup {
 }
 
 
-pub fn plans_fragment(summary: &str, plans: &[Value]) -> Markup {
-    html! {
-        div #plans {
-            @if !summary.is_empty() { div class="bubble assistant md" { (super::md::render(&summary)) } }
-            @for p in plans {
-                details.card {
-                    summary { b { (p["title"].as_str().unwrap_or("Plan")) } span.muted { " · " (p["weeks"]) " wks" } }
-                    pre.md { (p["markdown"].as_str().unwrap_or("")) }
-                }
-            }
-        }
-    }
-}
-
-pub fn plans(plans: &[Value]) -> Markup {
-    layout("Plans", "plans", html! {
-        header.top { h1 { "Plans" } }
-        form.stack data-on:submit="@post('/plans/generate', {contentType: 'form'})" data-indicator:busy {
-            input name="goal" placeholder="Goal, e.g. sub-50 10k in March" required;
-            div.row {
-                label { "Weeks " input type="number" name="weeks" value="8" min="1" max="24"; }
-                label { "Days/wk " input type="number" name="days_per_week" value="4" min="1" max="7"; }
-            }
-            button.btn data-attr:disabled="$busy" { "Generate plan" }
-            span.muted style="display:none" data-show="$busy" { "Coach is thinking…" }
-        }
-        (plans_fragment("", plans))
-    })
-}
-
 pub fn goals(rows: &[(Value, Option<Projection>)]) -> Markup {
     layout("Goals", "goals", html! {
         header.top { h1 { "Goals" } }

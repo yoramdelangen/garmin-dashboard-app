@@ -478,3 +478,17 @@ mod chat_context_tests {
         assert!(c.chars().count() < 4600);
     }
 }
+
+#[cfg(test)]
+mod plan_tool_tests {
+    use super::*;
+    #[test]
+    fn outside_clients_cannot_touch_plans() {
+        let names = ["create_training_plan", "activate_training_plan", "adjust_training_plan", "recommend_replan", "cancel_training_plan"];
+        let out: Vec<String> = mcp_tool_list(false).iter().map(|t| t["name"].as_str().unwrap_or("").to_string()).collect();
+        for n in names {
+            assert!(!out.contains(&n.to_string()), "{n} must not be reachable by outside MCP clients");
+            assert!(mcp_tool_list(true).iter().any(|t| t["name"] == n), "{n} must exist for the app's own coach");
+        }
+    }
+}

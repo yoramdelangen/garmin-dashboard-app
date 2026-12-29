@@ -9,6 +9,7 @@ mod md;
 mod organise;
 mod pages;
 mod pages2;
+mod planpage;
 mod running;
 mod setup;
 mod today;
@@ -106,8 +107,13 @@ pub fn router(st: Shared) -> Router {
         .route("/session/{id}/send", post(pages2::session_send))
         .route("/session/{id}/events", get(pages2::session_events))
         .route("/mcp", post(pages2::mcp))
-        .route("/plans", get(plans_page))
-        .route("/plans/generate", post(plans_generate))
+        .route("/plans", get(planpage::page))
+        .route("/plans/generate", post(planpage::generate))
+        .route("/plans/{id}/activate", post(planpage::activate))
+        .route("/plans/{id}/discard", post(planpage::discard))
+        .route("/plans/{id}/cancel", post(planpage::cancel))
+        .route("/plans/nudge/{id}/accept", post(planpage::nudge_accept))
+        .route("/plans/nudge/{id}/dismiss", post(planpage::nudge_dismiss))
         .route("/goals", get(pages2::goals).post(goals_add))
         .route("/setup", get(setup::page))
         .route("/setup/password", post(setup::password))
@@ -243,27 +249,6 @@ struct Chat {
 async fn coach_chat(State(st): State<Shared>, Form(f): Form<Chat>) -> Res<Markup> {
     let answer = coach::ask(&st, &f.q).await.unwrap_or_else(|e| format!("⚠ {e:#}"));
     Ok(html! { (views::bubble("user", &f.q)) (views::bubble("assistant", &answer)) })
-}
-
-async fn plans_page(State(st): State<Shared>) -> Res<Markup> {
-    Ok(views::plans(&st.db.plans(10).await?))
-}
-
-#[derive(Deserialize)]
-struct GenPlan {
-    goal: String,
-    weeks: i64,
-    days_per_week: i64,
-}
-async fn plans_generate(State(st): State<Shared>, Form(f): Form<GenPlan>) -> Res<Markup> {
-    let prompt = format!(
-        "Create a {}-week training plan with {} sessions per week for this goal: {}. \
-         First check my recent activities, recovery metrics and memory/constraints with tools, \
-         then save the plan with save_plan and reply with a 3-sentence summary.",
-        f.weeks, f.days_per_week, f.goal
-    );
-    let summary = coach::ask(&st, &prompt).await.unwrap_or_else(|e| format!("⚠ {e:#}"));
-    Ok(views::plans_fragment(&summary, &st.db.plans(10).await?))
 }
 
 pub(crate) async fn goal_rows(st: &Shared) -> anyhow::Result<Vec<(Value, Option<predict::Projection>)>> {

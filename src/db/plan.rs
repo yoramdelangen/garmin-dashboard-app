@@ -47,9 +47,6 @@ impl Db {
     pub async fn plan_drafts(&self) -> Result<Vec<Value>> {
         self.run(|c| rows(c, "SELECT * FROM training_plan WHERE status = 'draft' ORDER BY id DESC", [])).await
     }
-    pub async fn plan_recent(&self, n: i64) -> Result<Vec<Value>> {
-        self.run(move |c| rows(c, "SELECT * FROM training_plan WHERE status != 'draft' ORDER BY id DESC LIMIT ?1", params![n])).await
-    }
     pub async fn plan_sessions(&self, plan_id: i64) -> Result<Vec<Value>> {
         self.run(move |c| rows(c, "SELECT * FROM planned_session WHERE plan_id = ?1 ORDER BY date, id", params![plan_id])).await
     }
@@ -65,9 +62,6 @@ impl Db {
             )
         })
         .await
-    }
-    pub async fn planned_get(&self, id: i64) -> Result<Option<Value>> {
-        self.run(move |c| Ok(rows(c, "SELECT s.*, p.title AS plan_title, p.status AS plan_status FROM planned_session s JOIN training_plan p ON p.id = s.plan_id WHERE s.id = ?1", params![id])?.into_iter().next())).await
     }
     pub async fn planned_set(&self, id: i64, status: &str, garmin_id: Option<String>) -> Result<()> {
         if !["planned", "done", "skipped"].contains(&status) {
@@ -197,6 +191,7 @@ mod tests {
     }
     async fn db(tag: &str) -> Db {
         let dir = std::env::temp_dir().join(format!("gc-plan-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let mut cfg = Config::test_default();
         cfg.db_path = dir.join("t.db");

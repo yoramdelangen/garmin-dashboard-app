@@ -117,6 +117,8 @@ pub async fn after_sync(st: &AppState) -> Result<()> {
         st.db.summary_put("activity", &id.to_string(), &text, source).await?;
         st.notify("reflection", a["name"].as_str().unwrap_or("Workout"), &text, &format!("/activity/{id}")).await?;
     }
+    match_planned(st).await?;
+    replan_triggers(st).await?;
     ensure_recommendation(st).await?;
     Ok(())
 }
@@ -130,8 +132,11 @@ pub async fn ensure_recommendation(st: &AppState) -> Result<()> {
     let ds = today.to_string();
     if st.db.rec_has_for(&ds).await? { return Ok(()); }
     let wd = today.weekday().number_from_monday() as i64;
-    let slots = st.db.week_slots().await?;
-    let Some(planned) = slots.iter().find(|s| s["weekday"].as_i64() == Some(wd) && HARD.iter().any(|h| s["name"].as_str().unwrap_or("").to_lowercase().contains(h))) else { return Ok(()) };
+    let slots: Vec<Value> = match planned_for(st, today).await? {
+        Some(p) => p.into_iter().filter(|x| x["status"] == "planned").map(|mut x| { let hard = x["intensity"] == "hard"; if hard { let n = format!("{} (hard)", x["name"].as_str().unwrap_or("")); x["name"] = json!(n); } x["weekday"] = json!(wd); x }).collect(),
+        None => st.db.week_slots().await?,
+    };
+    let Some(planned) = slots.iter().find(|s| s["weekday"].as_i64() == Some(wd) && (s["intensity"] == "hard" || HARD.iter().any(|h| s["name"].as_str().unwrap_or("").to_lowercase().contains(h)))) else { return Ok(()) };
     let daily = st.db.recent_daily(15).await?;
     let ready = readiness::compute(&daily);
     let injuries: Vec<Value> = st.db.events(true).await?.into_iter().filter(|e| e["kind"] == "injury").collect();
@@ -306,4 +311,100 @@ mod tests {
         let t = activity_rules(&a, Some(7), Some(6.5));
         assert!(t.contains("8.2 km") && t.contains("/km") && t.contains("7/10") && t.contains("6.5"), "{t}");
     }
+}
+
+// ---------------------------------------------------------------- dated plan
+/// Sessions planned for `date` when an active dated plan covers that day (an empty list = a rest day in the plan).
+/// `None` = no plan covers the day, so the weekly schedule applies.
+pub async fn planned_for(st: &AppState, date: NaiveDate) -> Result<Option<Vec<Value>>> {
+    let Some(p) = st.db.plan_active().await? else { return Ok(None) };
+    let (Some(s), Some(e)) = (p["start_date"].as_str().and_then(crate::plan::pd), p["end_date"].as_str().and_then(crate::plan::pd)) else { return Ok(None) };
+    if date < s || date > e {
+        return Ok(None);
+    }
+    let ds = date.to_string();
+    Ok(Some(st.db.plan_sessions_between(&ds, &ds).await?))
+}
+
+fn type_fits(kind: &str, ty: &str) -> bool {
+    let t = ty.to_lowercase();
+    match kind {
+        "running" => t.contains("run"),
+        "mobility" => ["yoga", "pilates", "stretch", "mobility"].iter().any(|k| t.contains(k)),
+        _ => ["strength", "training", "gym", "fitness", "cardio", "hiit"].iter().any(|k| t.contains(k)),
+    }
+}
+
+/// Links Garmin activities to open planned sessions of the same day and kind; earlier open sessions become skipped.
+pub async fn match_planned(st: &AppState) -> Result<()> {
+    let today = Local::now().date_naive();
+    let open = st.db.planned_open_until(&today.to_string()).await?;
+    if open.is_empty() { return Ok(()); }
+    let acts = st.db.recent_activities(60).await?;
+    let mut used: Vec<i64> = vec![];
+    for o in open {
+        let id = o["id"].as_i64().unwrap_or(0);
+        let date = o["date"].as_str().unwrap_or("").to_string();
+        let kind = o["kind"].as_str().unwrap_or("running").to_string();
+        let hit = acts.iter().find(|a| {
+            a["start"].as_str().is_some_and(|s| s.starts_with(&date))
+                && a["garmin_id"].as_i64().is_some_and(|g| !used.contains(&g))
+                && type_fits(&kind, a["type"].as_str().unwrap_or(""))
+        });
+        if let Some(a) = hit {
+            let g = a["garmin_id"].as_i64().unwrap_or(0);
+            used.push(g);
+            st.db.planned_set(id, "done", Some(g.to_string())).await?;
+        } else if date.as_str() < today.to_string().as_str() {
+            st.db.planned_set(id, "skipped", None).await?;
+        }
+    }
+    Ok(())
+}
+
+/// Deterministic checks that suggest adjusting the plan. They only create a suggestion (at most once per situation and week);
+/// the athlete decides, then the coach proposes, then the athlete approves again.
+pub async fn replan_triggers(st: &AppState) -> Result<()> {
+    let today = Local::now().date_naive();
+    let Some(plan) = st.db.plan_active().await? else { return Ok(()) };
+    let pid = plan["id"].as_i64().unwrap_or(0);
+    let ahead = st.db.plan_sessions_between(&(today + Duration::days(1)).to_string(), &(today + Duration::days(7)).to_string()).await?;
+    if ahead.is_empty() { return Ok(()); }
+    let from = (today + Duration::days(1)).to_string();
+    let daily = st.db.recent_daily(15).await?;
+    let mut found: Vec<(String, &str, String)> = vec![];
+    // 1. three short nights in a row
+    let nights: Vec<&Value> = daily.iter().rev().filter(|r| r["sleep_hours"].as_f64().is_some()).take(3).collect();
+    if nights.len() == 3 && nights.iter().all(|r| r["sleep_hours"].as_f64().unwrap_or(9.0) < 6.0) {
+        let hrs: Vec<String> = nights.iter().rev().map(|r| hm(r["sleep_hours"].as_f64().unwrap_or(0.0))).collect();
+        found.push((format!("sleep:{}", nights[0]["date"].as_str().unwrap_or("")), "sleep", format!("Three short nights in a row ({}).", hrs.join(", "))));
+    }
+    // 2. low readiness three days running
+    if daily.len() >= 8 {
+        let scores: Vec<i64> = (0..3).filter_map(|k| readiness::compute(&daily[..daily.len() - k]).map(|r| r.score as i64)).collect();
+        if scores.len() == 3 && scores.iter().all(|s| *s < 55) {
+            found.push((format!("readiness:{}", daily.last().and_then(|r| r["date"].as_str()).unwrap_or("")), "readiness", format!("Readiness has been low for three days ({}).", scores.iter().rev().map(|s| s.to_string()).collect::<Vec<_>>().join(", "))));
+        }
+    }
+    // 3. a new or serious injury
+    for e in st.db.events(true).await? {
+        if e["kind"] == "injury" && (e["severity"].as_i64().unwrap_or(1) >= 2 || e["phase"].as_str() == Some("acute")) {
+            let started = e["start_date"].as_str().and_then(crate::plan::pd);
+            if started.is_some_and(|d| (today - d).num_days() <= 3) {
+                found.push((format!("injury:{}", e["id"]), "injury", format!("New injury logged: {} ({}).", e["title"].as_str().unwrap_or(""), e["body_part"].as_str().unwrap_or("body"))));
+            }
+        }
+    }
+    // 4. two or more skipped sessions this week
+    let week: Vec<Value> = st.db.plan_sessions(pid).await?;
+    let skipped: Vec<&Value> = week.iter().filter(|x| x["status"] == "skipped" && x["date"].as_str().and_then(crate::plan::pd).is_some_and(|d| (today - d).num_days() <= 7)).collect();
+    if skipped.len() >= 2 {
+        found.push((format!("missed:{}", skipped.iter().filter_map(|x| x["date"].as_str()).max().unwrap_or("")), "missed", format!("{} planned sessions were missed in the past week.", skipped.len())));
+    }
+    for (key, trigger, reason) in found {
+        if st.db.nudge_add(&key, trigger, pid, &reason, &from, 7).await?.is_some() {
+            st.notify("recommendation", "Consider adjusting your plan", &format!("{reason} Want the coach to propose an easier week?"), "/plans").await?;
+        }
+    }
+    Ok(())
 }

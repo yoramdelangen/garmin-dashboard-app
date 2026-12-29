@@ -71,7 +71,8 @@ pub async fn home_extras(st: &Shared) -> anyhow::Result<Markup> {
     let pending = st.db.recs(Some("pending"), 1).await?;
     let approved: Vec<Value> = st.db.recs(Some("approved"), 3).await?.into_iter().filter(|r| s(r, "date") == td.to_string()).collect();
     let wd = td.weekday().number_from_monday() as i64;
-    let slots: Vec<Value> = st.db.week_slots().await?.into_iter().filter(|x| x["weekday"].as_i64() == Some(wd)).collect();
+    let plan_today = ins::planned_for(st, td).await?;
+    let slots: Vec<Value> = if plan_today.is_some() { vec![] } else { st.db.week_slots().await?.into_iter().filter(|x| x["weekday"].as_i64() == Some(wd)).collect() };
     let mut aims = vec![];
     for a in st.db.aims().await?.iter().take(3) {
         aims.push(ins::aim_view(st, a).await);
@@ -93,7 +94,20 @@ pub async fn home_extras(st: &Shared) -> anyhow::Result<Markup> {
             }
         }
         h2 { "Today's plan" }
-        @if slots.is_empty() && approved.is_empty() {
+        @if let Some(ps) = &plan_today {
+            @if ps.is_empty() && approved.is_empty() { a.item href="/plans" { span.dot.rest {} div.grow { b { "Rest day" } span.muted { "Per your training plan" } } } }
+            @for x in ps {
+                @let changed = approved.iter().any(|a| s(a, "from_workout") == s(x, "name"));
+                a.item href="/plans" {
+                    span class=(format!("cs {}", match s(x, "intensity") { "hard" => "hard", "moderate" => "mod", _ => "easy" })) {}
+                    div.grow {
+                        b style=(if changed || x["status"] == "skipped" { "text-decoration:line-through;opacity:.6" } else { "" }) { (s(x, "name")) @if x["status"] == "done" { " ✓" } }
+                        span.muted { (s(x, "plan_title")) @if let Some(m) = x["minutes"].as_i64() { " · " (m) " min" } @if !s(x, "details").is_empty() { " · " (s(x, "details")) } }
+                    }
+                }
+            }
+        }
+        @if slots.is_empty() && approved.is_empty() && plan_today.is_none() {
             a.item href="/schedule" { div.grow { b { "Nothing planned today" } span.muted { "Add a workout to your schedule" } } }
         }
         @for a in &approved { div.item { span.dot {} div.grow { b { (s(a, "to_workout")) } span.muted { "Approved change · was " (s(a, "from_workout")) } } } }

@@ -1,9 +1,27 @@
 #!/usr/bin/env python3
 """A tiny fake Anthropic API for testing the AI paths without a key or network. Records every request to a log file."""
-import json, sys
+import json, re, sys, datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 LOG = sys.argv[2] if len(sys.argv) > 2 else "/tmp/fake_ai.log"
+
+
+def plan_sessions(bump=False, today_start=False):
+    """8 full weeks from next Monday: Tue easy, Thu hard, Sat easy. bump=True makes week 2 a +40% jump."""
+    today = datetime.date.today()
+    mon = today - datetime.timedelta(days=today.weekday()) if today_start else today + datetime.timedelta(days=(7 - today.weekday()) % 7 or 7)
+    weeks = [100, 108, 116, 90, 105, 112, 118, 80]
+    if bump: weeks[1] = 160
+    out = []
+    for i, w in enumerate(weeks):
+        for off, name, inten, share in ((1, "Easy run", "easy", .3), (3, "Tempo intervals", "hard", .35), (5, "Long easy run", "easy", .35)):
+            d = mon + datetime.timedelta(days=7 * i + off)
+            out.append({"date": d.isoformat(), "name": name, "kind": "running", "intensity": inten, "minutes": round(w * share)})
+    if today_start:
+        out = [x for x in out if x["date"] >= today.isoformat()]
+        out.append({"date": today.isoformat(), "name": "Plan session today", "kind": "running", "intensity": "easy", "minutes": 30})
+        return out, today, mon + datetime.timedelta(days=55)
+    return out, mon, mon + datetime.timedelta(days=55)
 
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
@@ -24,9 +42,28 @@ class H(BaseHTTPRequestHandler):
         if is_result:
             res = last["content"][0].get("content", "")
             res = res if isinstance(res, str) else json.dumps(res)
-            if '"added":true' in res.replace(" ", ""):
+            r2 = res.replace(" ", "")
+            if '"plan_id"' in r2:
+                return self._send({"content": [{"type": "text", "text": "I saved a draft plan. Review it on the Plan page and activate it."}]})
+            if '"proposal_id"' in r2:
+                return self._send({"content": [{"type": "text", "text": "I proposed an easier week. It waits for your approval."}]})
+            if '"recommended":true' in r2:
+                return self._send({"content": [{"type": "text", "text": "I suggested adjusting the plan. Nothing changes until you agree."}]})
+            if '"problems"' in r2:
+                return self._send({"content": [{"type": "text", "text": "The plan broke the rules and was not saved."}]})
+            if '"added":true' in r2:
                 return self._send({"content": [{"type": "text", "text": "Added it. You can edit it on the Goals and Plan pages."}]})
             return self._send({"content": [{"type": "text", "text": "I proposed that change. It waits for your approval."}]})
+        if "create_training_plan" in tools and ("build a dated" in text_in.lower() or "bad plan" in text_in.lower()):
+            ss, a, b = plan_sessions(bump="bad plan" in text_in.lower(), today_start="start today" in text_in.lower())
+            return self._send({"content": [{"type": "tool_use", "id": "tp1", "name": "create_training_plan", "input": {"title": "Spring 10k build", "start_date": a.isoformat(), "end_date": b.isoformat(), "summary": "Eight steady weeks.", "sessions": ss}}]})
+        if "recommend_replan" in tools and "suggest a replan" in text_in.lower():
+            return self._send({"content": [{"type": "tool_use", "id": "tp3", "name": "recommend_replan", "input": {"reason": "Three short nights in a row (5 h 10, 5 h 40, 5 h 30)."}}]})
+        m = re.search(r"plan_id (\d+)\).*? from (\d{4}-\d\d-\d\d)", text_in)
+        if "adjust_training_plan" in tools and m:
+            d = datetime.date.fromisoformat(m.group(2))
+            ss = [{"date": (d + datetime.timedelta(days=i)).isoformat(), "name": "Recovery jog", "kind": "running", "intensity": "easy", "minutes": 25} for i in (0, 2)]
+            return self._send({"content": [{"type": "tool_use", "id": "tp2", "name": "adjust_training_plan", "input": {"plan_id": int(m.group(1)), "from_date": m.group(2), "reason": "Easier days after short nights", "sessions": ss}}]})
         if "add_goal" in tools and "add a goal" in text_in.lower():
             return self._send({"content": [{"type": "tool_use", "id": "tu2", "name": "add_goal", "input": {"kind": "race", "distance_km": 10, "target": "sub 45", "deadline": "2027-04-18"}}]})
         if "add_to_schedule" in tools and "schedule my week" in text_in.lower():
