@@ -119,7 +119,8 @@ curl -s $A $B/ | grep -q "Recommendation" && echo "ok   Today shows a recommenda
 RID=$(curl -s $A $B/ | grep -o '/recommendation/[0-9]*/approve' | head -1 | cut -d/ -f3)
 check "schedule untouched before approval" 200 "$(code $A $B/training)"
 grep -q "Intervals 6x800" "$DIR/out.html" && echo "ok   workout still planned before approval" || { echo "FAIL workout vanished"; fail=1; }
-check "old /schedule and /plans addresses redirect" 303 "$(code $A $B/schedule)$(code $A $B/plans | sed "s/303//")"
+curl -s $A $B/training | grep -v "version" > "$DIR/t1.html"; curl -s $A $B/schedule | grep -v "version" > "$DIR/t2.html"; curl -s $A $B/plans | grep -v "version" > "$DIR/t3.html"
+cmp -s "$DIR/t1.html" "$DIR/t2.html" && cmp -s "$DIR/t1.html" "$DIR/t3.html" && echo "ok   /training, /schedule and /plans are the same page" || { echo "FAIL the three addresses differ"; fail=1; }
 check "approve recommendation" 303 "$(code $A -X POST $B/recommendation/$RID/approve)"
 check "decline after approve is a no-op" 303 "$(code $A -X POST $B/recommendation/$RID/decline)"
 curl -s $A $B/recommendation/$RID | grep -q "Status:" && echo "ok   stays approved" || { echo "FAIL status"; fail=1; }

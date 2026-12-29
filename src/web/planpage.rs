@@ -314,8 +314,3 @@ pub async fn nudge_accept(State(st): State<Shared>, Path(id): Path<i64>) -> Res<
     }
     Ok(Redirect::to("/training"))
 }
-
-/// Old address: the Training tab now holds everything.
-pub async fn old_address() -> Redirect {
-    Redirect::to("/training")
-}
