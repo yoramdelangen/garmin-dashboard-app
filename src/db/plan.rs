@@ -14,6 +14,12 @@ pub struct NewSession {
     pub minutes: Option<i64>,
     pub distance_km: Option<f64>,
     pub details: String,
+    /// Heart-rate zone 1-5 the session is run in (the main zone of the session).
+    pub zone: Option<i64>,
+    /// Target pace, free text like "5:30-5:50/km".
+    pub pace: String,
+    /// Shape of the session, e.g. "10' Z1 warm-up, 4x4' Z4 with 3' Z1, 10' Z1 cool-down".
+    pub structure: String,
 }
 
 /// Adds the dated-plan columns to the old `plan` table (idempotent). Old text plans keep status 'text'.
@@ -33,6 +39,19 @@ pub(super) fn extend_plan(c: &rusqlite::Connection) -> Result<()> {
         }
     }
     c.execute_batch("CREATE INDEX IF NOT EXISTS plan_status ON plan (status)")?;
+    add_cols(c, "planned_session", &[("zone", "INTEGER"), ("pace", "TEXT NOT NULL DEFAULT ''"), ("structure", "TEXT NOT NULL DEFAULT ''")])?;
+    // a chat can be about the plan ("plan") or one planned session ("ps:<id>"); the coach then gets that context
+    add_cols(c, "session", &[("focus", "TEXT")])?;
+    Ok(())
+}
+
+fn add_cols(c: &rusqlite::Connection, table: &str, cols: &[(&str, &str)]) -> Result<()> {
+    let have: Vec<String> = c.prepare(&format!("SELECT name FROM pragma_table_info('{table}')"))?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
+    for (col, ddl) in cols {
+        if !have.iter().any(|h| h == col) {
+            c.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {col} {ddl}"))?;
+        }
+    }
     Ok(())
 }
 
@@ -53,8 +72,8 @@ impl Db {
             let id = tx.last_insert_rowid();
             for x in &sessions {
                 tx.execute(
-                    "INSERT INTO planned_session (plan_id, date, name, kind, intensity, minutes, distance_km, details) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
-                    params![id, x.date, x.name, x.kind, x.intensity, x.minutes, x.distance_km, x.details],
+                    "INSERT INTO planned_session (plan_id, date, name, kind, intensity, minutes, distance_km, details, zone, pace, structure) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+                    params![id, x.date, x.name, x.kind, x.intensity, x.minutes, x.distance_km, x.details, x.zone, x.pace, x.structure],
                 )?;
             }
             tx.commit()?;
@@ -70,6 +89,20 @@ impl Db {
     }
     pub async fn plan_drafts(&self) -> Result<Vec<Value>> {
         self.run(|c| rows(c, "SELECT * FROM plan WHERE status = 'draft' ORDER BY id DESC", [])).await
+    }
+    pub async fn planned_one(&self, id: i64) -> Result<Option<Value>> {
+        self.run(move |c| Ok(rows(c, "SELECT s.*, p.title AS plan_title FROM planned_session s JOIN plan p ON p.id = s.plan_id WHERE s.id = ?1", params![id])?.into_iter().next())).await
+    }
+    pub async fn session_new_focus(&self, title: &str, focus: &str) -> Result<i64> {
+        let (t, f) = (title.chars().take(80).collect::<String>(), focus.to_string());
+        self.run(move |c| { c.execute("INSERT INTO session (title, background, focus) VALUES (?1, 0, ?2)", params![t, f])?; Ok(c.last_insert_rowid()) }).await
+    }
+    pub async fn session_by_focus(&self, focus: &str) -> Result<Option<i64>> {
+        let f = focus.to_string();
+        self.run(move |c| Ok(c.query_row("SELECT id FROM session WHERE focus = ?1 ORDER BY id DESC LIMIT 1", params![f], |r| r.get(0)).ok())).await
+    }
+    pub async fn session_focus(&self, id: i64) -> Result<Option<String>> {
+        self.run(move |c| Ok(c.query_row("SELECT focus FROM session WHERE id = ?1", params![id], |r| r.get::<_, Option<String>>(0)).ok().flatten())).await
     }
     pub async fn plan_sessions(&self, plan_id: i64) -> Result<Vec<Value>> {
         self.run(move |c| rows(c, "SELECT * FROM planned_session WHERE plan_id = ?1 ORDER BY date, id", params![plan_id])).await
@@ -219,7 +252,7 @@ mod tests {
     use crate::{config::Config, db::Db};
 
     fn ns(date: &str, name: &str) -> NewSession {
-        NewSession { date: date.into(), name: name.into(), kind: "running".into(), intensity: "easy".into(), minutes: Some(40), distance_km: None, details: String::new() }
+        NewSession { date: date.into(), name: name.into(), kind: "running".into(), intensity: "easy".into(), minutes: Some(40), distance_km: None, details: String::new(), zone: Some(2), pace: String::new(), structure: String::new() }
     }
     async fn db(tag: &str) -> Db {
         let dir = std::env::temp_dir().join(format!("gc-plan-{tag}-{}", std::process::id()));

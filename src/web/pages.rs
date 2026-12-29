@@ -102,7 +102,7 @@ pub async fn home_extras(st: &Shared) -> anyhow::Result<Markup> {
                     span class=(format!("cs {}", match s(x, "intensity") { "hard" => "hard", "moderate" => "mod", _ => "easy" })) {}
                     div.grow {
                         b style=(if changed || x["status"] == "skipped" { "text-decoration:line-through;opacity:.6" } else { "" }) { (s(x, "name")) @if x["status"] == "done" { " ✓" } }
-                        span.muted { (s(x, "plan_title")) @if let Some(m) = x["minutes"].as_i64() { " · " (m) " min" } @if !s(x, "details").is_empty() { " · " (s(x, "details")) } }
+                        span.muted { (s(x, "plan_title")) @if let Some(m) = x["minutes"].as_i64() { " · " (m) " min" } @if let Some(z) = x["zone"].as_i64() { " · Z" (z) } @if !s(x, "pace").is_empty() { " · " (s(x, "pace")) } @if !s(x, "details").is_empty() { " · " (s(x, "details")) } }
                     }
                 }
             }

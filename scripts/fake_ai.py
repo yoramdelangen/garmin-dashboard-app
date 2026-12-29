@@ -16,10 +16,10 @@ def plan_sessions(bump=False, today_start=False):
     for i, w in enumerate(weeks):
         for off, name, inten, share in ((1, "Easy run", "easy", .3), (3, "Tempo intervals", "hard", .35), (5, "Long easy run", "easy", .35)):
             d = mon + datetime.timedelta(days=7 * i + off)
-            out.append({"date": d.isoformat(), "name": name, "kind": "running", "intensity": inten, "minutes": round(w * share)})
+            out.append({"date": d.isoformat(), "name": name, "kind": "running", "intensity": inten, "minutes": round(w * share), "zone": 4 if inten == "hard" else 2, "pace": "5:10-5:25/km" if inten == "hard" else "", "structure": "10 min Z1, 4x4 min Z4 with 3 min Z1, 10 min Z1" if inten == "hard" else ""})
     if today_start:
         out = [x for x in out if x["date"] >= today.isoformat()]
-        out.append({"date": today.isoformat(), "name": "Plan session today", "kind": "running", "intensity": "easy", "minutes": 30})
+        out.append({"date": today.isoformat(), "name": "Plan session today", "kind": "running", "intensity": "easy", "minutes": 30, "zone": 2})
         return out, today, mon + datetime.timedelta(days=55)
     return out, mon, mon + datetime.timedelta(days=55)
 
@@ -64,7 +64,7 @@ class H(BaseHTTPRequestHandler):
             d = datetime.date.fromisoformat(m.group(2))
             ds = [d + datetime.timedelta(days=i) for i in range(10)]
             ds = [x for x in ds if x.weekday() in (1, 3, 5)][:2]  # Tue, Thu, Sat: the days the smoke test prefers
-            ss = [{"date": x.isoformat(), "name": "Recovery jog", "kind": "running", "intensity": "easy", "minutes": 25} for x in ds]
+            ss = [{"date": x.isoformat(), "name": "Recovery jog", "kind": "running", "intensity": "easy", "minutes": 25, "zone": 1} for x in ds]
             return self._send({"content": [{"type": "tool_use", "id": "tp2", "name": "adjust_training_plan", "input": {"plan_id": int(m.group(1)), "from_date": m.group(2), "reason": "Easier days after short nights", "sessions": ss}}]})
         if "add_goal" in tools and "add a goal" in text_in.lower():
             return self._send({"content": [{"type": "tool_use", "id": "tu2", "name": "add_goal", "input": {"kind": "race", "distance_km": 10, "target": "sub 45", "deadline": "2027-04-18"}}]})

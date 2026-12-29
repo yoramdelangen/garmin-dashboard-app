@@ -36,7 +36,7 @@ pub fn calendar(sessions: &[Value], from: NaiveDate, weeks: i64, days: &[u32]) -
     let used: Vec<u32> = sessions.iter().filter_map(|x| pdate(x, "date")).filter(|d| *d >= start && *d <= end).map(|d| d.weekday().number_from_monday()).collect();
     let cols: Vec<u32> = (1..=7u32).filter(|d| days.is_empty() || days.contains(d) || used.contains(d)).collect();
     html! {
-        div.legend { span { i.easy {} "Easy" } span { i.mod {} "Moderate" } span { i.hard {} "Hard" } span { "✓ done" } }
+        div.legend { span { i.easy {} "Easy" } span { i.mod {} "Moderate" } span { i.hard {} "Hard" } span { "✓ done" } span { "Z = heart-rate zone · tap a session" } }
         table.caltab {
             thead { tr { th {} @for d in &cols { th { (&plan::DAY_NAMES[*d as usize - 1][..3]) } } } }
             tbody {
@@ -51,9 +51,10 @@ pub fn calendar(sessions: &[Value], from: NaiveDate, weeks: i64, days: &[u32]) -
                             td class=(if d == today() { "now" } else if d < today() { "past" } else { "" }) {
                                 @for x in day {
                                     @let done = x["status"] == "done";
-                                    div class=(format!("cell {}{}", int_class(x), if x["status"] == "skipped" { " skip" } else { "" })) title=(format!("{} · {}", s(x, "name"), s(x, "date"))) {
+                                    a class=(format!("cell {}{}", int_class(x), if x["status"] == "skipped" { " skip" } else { "" })) href=(format!("/training/session/{}", x["id"])) title=(format!("{} · {}", s(x, "name"), s(x, "date"))) {
                                         span.cs { @if done { "✓" } @else if let Some(m) = x["minutes"].as_i64() { (m) "′" } @else { "·" } }
                                         span.nm { (s(x, "name")) }
+                                        @if let Some(z) = x["zone"].as_i64() { span.zt { "Z" (z) } }
                                     }
                                 }
                             }
@@ -62,6 +63,17 @@ pub fn calendar(sessions: &[Value], from: NaiveDate, weeks: i64, days: &[u32]) -
                 }
             }
         }
+    }
+}
+
+/// The five zones with bpm; the highlighted one is the session's zone.
+fn zone_table(zones: &[(i64, i64)], mark: Option<i64>) -> Markup {
+    html! {
+        @if zones.len() == 5 {
+            table.zonetab { @for (i, (a, b)) in zones.iter().enumerate() {
+                tr class=(if mark == Some(i as i64 + 1) { "on" } else { "" }) { th { "Z" (i + 1) } td { (plan::ZONE_NAMES[i]) } td.r { (a) "–" (b) " bpm" } }
+            } }
+        } @else { p.muted { "Set your max heart rate in Settings to see zones in bpm." } }
     }
 }
 
@@ -93,7 +105,7 @@ fn week_cards(sessions: &[Value]) -> Markup {
                 @for x in v {
                     div.wks {
                         span class=(format!("cs {}", int_class(x))) {}
-                        span.grow { (pdate(x, "date").map(short).unwrap_or_default()) " · " b { (s(x, "name")) } @if let Some(m) = x["minutes"].as_i64() { span.muted { " · " (m) " min" } } }
+                        span.grow { (pdate(x, "date").map(short).unwrap_or_default()) " · " b { (s(x, "name")) } @if let Some(m) = x["minutes"].as_i64() { span.muted { " · " (m) " min" } } @if let Some(z) = x["zone"].as_i64() { span.muted { " · Z" (z) } } }
                     }
                     @if !s(x, "details").is_empty() { p.muted.wkd { (s(x, "details")) } }
                 }
@@ -109,6 +121,7 @@ async fn body(st: &Shared, summary: &str) -> anyhow::Result<Markup> {
     let drafts = st.db.plan_drafts().await?;
     let nudge = st.db.nudge_pending().await?;
     let pdays = st.db.plan_days().await?;
+    let zones = coach::trainplan::hr_zones(st).await;
     let mut active_sessions = vec![];
     if let Some(p) = &active {
         active_sessions = st.db.plan_sessions(p["id"].as_i64().unwrap_or(0)).await?;
@@ -172,10 +185,14 @@ async fn body(st: &Shared, summary: &str) -> anyhow::Result<Markup> {
                     @if !next.is_empty() {
                         h2 { "Coming up" }
                         @for x in next {
-                            div.item { span class=(format!("cs {}", int_class(x))) {} div.grow { b { (s(x, "name")) } span.muted { (pdate(x, "date").map(short).unwrap_or_default()) @if let Some(m) = x["minutes"].as_i64() { " · " (m) " min" } @if !s(x, "details").is_empty() { " · " (s(x, "details")) } } } }
+                            a.item href=(format!("/training/session/{}", x["id"])) { span class=(format!("cs {}", int_class(x))) {} div.grow { b { (s(x, "name")) } span.muted { (pdate(x, "date").map(short).unwrap_or_default()) @if let Some(m) = x["minutes"].as_i64() { " · " (m) " min" } @if let Some(z) = x["zone"].as_i64() { " · Z" (z) } @if !s(x, "pace").is_empty() { " · " (s(x, "pace")) } } } }
                         }
                     }
-                    form method="post" action=(format!("/plans/{}/cancel", p["id"])) style="margin-top:10px" { button.btn.ghost { "Stop this plan" } }
+                    div.row style="margin-top:10px" {
+                        form method="post" action="/plans/chat" { button.btn { "Ask the coach" } }
+                        form method="post" action=(format!("/plans/{}/cancel", p["id"])) { button.btn.ghost { "Stop this plan" } }
+                    }
+                    details.fold { summary { "Heart-rate zones" } (zone_table(&zones, None)) }
                 }
             } @else if drafts.is_empty() {
                 div.card { b { "No plan yet" } p.muted { "Describe a goal below and the coach builds a dated plan you can review first. Until you activate one, your weekly schedule applies." } }
@@ -313,4 +330,49 @@ pub async fn nudge_accept(State(st): State<Shared>, Path(id): Path<i64>) -> Res<
         tracing::warn!("re-plan proposal failed: {e:#}");
     }
     Ok(Redirect::to("/training"))
+}
+
+/// One planned session: what it is, in which zone and tempo, with a shortcut to ask the coach about it.
+pub async fn session(State(st): State<Shared>, Path(id): Path<i64>) -> Res<Markup> {
+    let Some(x) = st.db.planned_one(id).await? else { return Ok(layout("Session", "schedule", html! { (super::pages::header("Session not found", "", Some("/training"))) })) };
+    let zones = coach::trainplan::hr_zones(&st).await;
+    let z = x["zone"].as_i64().filter(|z| (1..=5).contains(z));
+    let (name, status) = (s(&x, "name"), s(&x, "status"));
+    Ok(layout("Session", "schedule", html! {
+        (super::pages::header(name, &pdate(&x, "date").map(|d| d.format("%A %-d %B").to_string()).unwrap_or_default(), Some("/training")))
+        div.card {
+            div.row { (pill(match s(&x, "intensity") { "hard" => "Hard", "moderate" => "Moderate", _ => "Easy" }, "")) (pill(s(&x, "kind"), ""))
+                @if status == "done" { (pill("Done", "")) } @else if status == "skipped" { (pill("Skipped", "")) } }
+            div.facts {
+                @if let Some(m) = x["minutes"].as_i64() { div { span.muted { "Duration" } b { (m) " min" } } }
+                @if let Some(k) = x["distance_km"].as_f64() { div { span.muted { "Distance" } b { (format!("{k:.1}")) " km" } } }
+                @if let Some(z) = z { div { span.muted { "Zone" } b { "Z" (z) " " (plan::ZONE_NAMES[z as usize - 1]) } @if let Some((a, b)) = zones.get(z as usize - 1) { span.muted { (a) "–" (b) " bpm" } } } }
+                @if !s(&x, "pace").is_empty() { div { span.muted { "Tempo" } b { (s(&x, "pace")) } } }
+            }
+            @if !s(&x, "structure").is_empty() { h2 { "Structure" } p { (s(&x, "structure")) } }
+            @if !s(&x, "details").is_empty() { h2 { "Notes" } p { (s(&x, "details")) } }
+            p.muted { "From " (s(&x, "plan_title")) }
+            div.row { form method="post" action=(format!("/training/session/{id}/chat")) { button.btn { "Ask the coach" } } a.btn.ghost href="/training" { "Back to plan" } }
+        }
+        @if z.is_some() { div.card { b { "Your heart-rate zones" } (zone_table(&zones, z)) } }
+    }))
+}
+
+/// Opens (or continues) the chat about the whole plan.
+pub async fn chat_plan(State(st): State<Shared>) -> Res<Redirect> {
+    let id = match st.db.session_by_focus("plan").await? {
+        Some(id) => id,
+        None => st.db.session_new_focus("Questions about my plan", "plan").await?,
+    };
+    Ok(Redirect::to(&format!("/session/{id}")))
+}
+/// Opens (or continues) the chat about one planned session.
+pub async fn chat_session(State(st): State<Shared>, Path(sid): Path<i64>) -> Res<Redirect> {
+    let Some(x) = st.db.planned_one(sid).await? else { return Ok(Redirect::to("/training")) };
+    let focus = format!("ps:{sid}");
+    let id = match st.db.session_by_focus(&focus).await? {
+        Some(id) => id,
+        None => st.db.session_new_focus(&format!("{} · {}", s(&x, "name"), pdate(&x, "date").map(short).unwrap_or_default()), &focus).await?,
+    };
+    Ok(Redirect::to(&format!("/session/{id}")))
 }

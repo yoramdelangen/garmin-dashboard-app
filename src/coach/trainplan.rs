@@ -23,7 +23,7 @@ pub async fn blocked_dates(st: &AppState) -> Result<Vec<String>> {
 }
 
 fn compact(p: &Value, sessions: &[Value]) -> Value {
-    let list: Vec<Value> = sessions.iter().map(|s| json!({"id": s["id"], "date": s["date"], "name": s["name"], "kind": s["kind"], "intensity": s["intensity"], "minutes": s["minutes"], "status": s["status"]})).collect();
+    let list: Vec<Value> = sessions.iter().map(|s| json!({"id": s["id"], "date": s["date"], "name": s["name"], "kind": s["kind"], "intensity": s["intensity"], "minutes": s["minutes"], "zone": s["zone"], "pace": s["pace"], "status": s["status"]})).collect();
     json!({"id": p["id"], "title": p["title"], "status": p["status"], "start": p["start_date"], "end": p["end_date"], "summary": p["markdown"], "sessions": list})
 }
 
@@ -124,4 +124,48 @@ pub async fn cancel(st: &AppState, a: &Value) -> Result<Value> {
         _ => bail!("no active or draft plan with that id"),
     }
     Ok(json!({"cancelled": true}))
+}
+
+/// The athlete's five heart-rate zones as (low, high) bpm: the zones saved in the app, else derived from max HR.
+pub async fn hr_zones(st: &AppState) -> Vec<(i64, i64)> {
+    let z: Vec<(i64, i64)> = st.db.zones().await.unwrap_or_default().iter().filter_map(|r| Some((r["low"].as_f64()? as i64, r["high"].as_f64()? as i64))).collect();
+    if z.len() == 5 {
+        return z;
+    }
+    let m = crate::insights::max_hr(st).await;
+    if m > 0 { crate::insights::zones_from_max(m) } else { vec![] }
+}
+
+pub async fn zones_line(st: &AppState) -> String {
+    let z = hr_zones(st).await;
+    if z.len() != 5 {
+        return String::new();
+    }
+    let parts: Vec<String> = z.iter().enumerate().map(|(i, (a, b))| format!("Z{} {} {a}-{b} bpm", i + 1, plan::ZONE_NAMES[i])).collect();
+    format!("\n\nHEART-RATE ZONES of the athlete: {}.", parts.join(", "))
+}
+
+/// Extra system-prompt text for a chat that is about the training plan (`plan`) or one planned session (`ps:<id>`).
+pub async fn chat_context(st: &AppState, focus: &str) -> String {
+    let mut out = String::from("\n\nPLAN CHAT: this chat is about the athlete's training plan. Answer their questions about it: why a session is built the way it is, what the zones and paces mean, what to do after a missed or hard day. Use the data below and tools, never invent numbers. Only propose a change with `adjust_training_plan` (the athlete approves it) when they ask for one or agree to it.\n");
+    let plan = match st.db.plan_active().await.ok().flatten() {
+        Some(p) => Some(p),
+        None => st.db.plan_drafts().await.ok().and_then(|d| d.into_iter().next()),
+    };
+    if let Some(p) = plan {
+        let from = Local::now().date_naive();
+        let to = from + Duration::days(21);
+        let list: Vec<Value> = st.db.plan_sessions(p["id"].as_i64().unwrap_or(0)).await.unwrap_or_default().iter()
+            .filter(|x| x["date"].as_str().is_some_and(|d| d >= from.to_string().as_str() && d <= to.to_string().as_str()))
+            .map(|x| json!({"id": x["id"], "date": x["date"], "name": x["name"], "intensity": x["intensity"], "min": x["minutes"], "km": x["distance_km"], "zone": x["zone"], "pace": x["pace"], "structure": x["structure"], "status": x["status"]})).collect();
+        out.push_str(&format!("PLAN ({}): {} -> {}, status {}. Summary: {}\nNEXT 3 WEEKS: {}\n", p["title"].as_str().unwrap_or(""), p["start_date"].as_str().unwrap_or(""), p["end_date"].as_str().unwrap_or(""), p["status"].as_str().unwrap_or(""), p["markdown"].as_str().unwrap_or(""), serde_json::to_string(&list).unwrap_or_default()));
+    } else {
+        out.push_str("There is no training plan yet; offer to build one.\n");
+    }
+    if let Some(id) = focus.strip_prefix("ps:").and_then(|x| x.parse::<i64>().ok()) {
+        if let Ok(Some(x)) = st.db.planned_one(id).await {
+            out.push_str(&format!("THE ATHLETE IS ASKING ABOUT THIS SESSION: {}\n", serde_json::to_string(&x).unwrap_or_default()));
+        }
+    }
+    out
 }

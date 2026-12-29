@@ -414,3 +414,16 @@ main.bare{padding-top:calc(24px + env(safe-area-inset-top))}
 /* Edge to edge (owner's choice 2026-12-29): the sticky page header has no solid background, so the page scrolls visibly under the clock and the title.
    A soft fade keeps the title readable. iOS paints a solid strip when an OPAQUE fixed/sticky element sits at the top, so this is what lets content show there. */
 .top{background:linear-gradient(to bottom,color-mix(in srgb,var(--bg) 92%,transparent) 0,color-mix(in srgb,var(--bg) 70%,transparent) 65%,transparent 100%);box-shadow:none}
+
+/* Training: session links in the calendar, zone tags, session page */
+.caltab a.cell{color:inherit;text-decoration:none;min-height:38px;justify-content:center;border-radius:8px}
+.caltab a.cell:active{background:var(--card2,rgba(255,255,255,.06))}
+.zt{font-size:.62rem;opacity:.75;font-weight:700;line-height:1}
+a.item{color:inherit;text-decoration:none}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:.8rem 0}
+.facts div{display:flex;flex-direction:column;gap:2px}
+table.zonetab{width:100%;border-collapse:collapse;margin-top:.5rem}
+table.zonetab th,table.zonetab td{padding:7px 6px;text-align:left;border-top:1px solid var(--line,rgba(255,255,255,.08))}
+table.zonetab td.r{text-align:right}
+table.zonetab tr.on{background:color-mix(in srgb,var(--acc) 18%,transparent);font-weight:600}
+.starters{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px}

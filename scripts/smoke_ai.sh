@@ -80,6 +80,14 @@ has "plan is a table with day names" 'class="caltab"'
 has "training days shown" "Training days"
 grep -q "cd now" "$DIR/out.html" && { echo "FAIL old date cells"; fail=1; } || echo "ok   no date cells in the plan table"
 has "plan is active" "replaces your weekly schedule"
+has "calendar sessions are links" 'href="/training/session/'
+has "calendar shows the zone" 'class="zt"'
+has "ask-about-plan button" "Ask the coach"
+curl -s $A $B/training/session/1 > "$DIR/out.html"; has "session page shows zone and bpm" "Zone"
+has "session page lists zones" "Your heart-rate zones"
+check "open plan chat" 303 "$(code $A -X POST $B/plans/chat -d '')"
+check "open session chat" 303 "$(code $A -X POST $B/training/session/1/chat -d '')"
+check "plan chat reused" 303 "$(code $A -X POST $B/plans/chat -d '')"
 curl -s $A $B/ > "$DIR/out.html"; has "Today shows the planned session" "Plan session today"
 code $A -L -d 'q=Please+suggest+a+replan' $B/session/1/ask >/dev/null
 curl -s $A $B/training > "$DIR/out.html"; has "suggestion waits for the athlete" "Suggestion · nothing changes until you approve"

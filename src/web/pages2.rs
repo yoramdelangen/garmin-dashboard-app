@@ -570,6 +570,7 @@ pub struct SessQ { tag: Option<i64>, err: Option<String> }
 pub async fn session(State(st): State<Shared>, Path(id): Path<i64>, Query(q): Query<SessQ>) -> Res<Markup> {
     let Some(sess) = st.db.session_get(id).await? else { return Ok(layout("Chat", "coach", html! { (header("Not found", "", Some("/sessions"))) })) };
     let empty = st.db.session_msgs(id, 1).await?.is_empty();
+    let focus = st.db.session_focus(id).await?;
     let ai = st.llm().is_some();
     let block = chat_block(&st, id).await?;
     let list = super::organise::sess_list(&st, Some(id), q.tag, false, &format!("/session/{id}")).await?;
@@ -597,6 +598,13 @@ pub async fn session(State(st): State<Shared>, Path(id): Path<i64>, Query(q): Qu
         (tools)
         @if !ai { div.card.note { "The coach needs an AI. " a href="/setup" { "Connect one" } " (optional). Everything else works without it." } }
         @if empty && ai { div.card.tint { "Ask about last night, today's workout, your goals or an injury. The coach checks your data first, and only recommends changes: you approve them." } }
+        @if empty && ai && focus.is_some() {
+            div.chips.starters {
+                @for q in ["Why is my plan built this way?", "Explain my zones and tempos", "What if I miss a session?", "Should I change anything this week?"] {
+                    button.chip type="button" data-on:click=(format!("const t = document.querySelector('.chatinput'); t.value = '{q}'; t.focus()")) { (q) }
+                }
+            }
+        }
         (block)
         @if ai { div data-init=(format!("@get('/session/{id}/events')")) hidden {} }
         form.chatform data-chat method="post" action=(format!("/session/{id}/ask")) data-on:submit=(format!("@post('/session/{id}/send', {{contentType: 'form'}})")) {

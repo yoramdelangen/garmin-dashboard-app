@@ -5,6 +5,7 @@ use chrono::{Datelike, Duration, NaiveDate};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
 
+pub const ZONE_NAMES: [&str; 5] = ["Recovery", "Easy aerobic", "Tempo", "Threshold", "VO2max"];
 pub const MAX_WEEKS: i64 = 14;
 pub const MAX_SESSIONS: usize = 100;
 /// Largest week-over-week volume increase.
@@ -53,6 +54,9 @@ pub fn sessions_from_json(v: &Value) -> Result<Vec<NewSession>, String> {
             minutes: x["minutes"].as_f64().map(|m| m.round() as i64).filter(|m| (1..=360).contains(m)),
             distance_km: x["distance_km"].as_f64().filter(|d| *d > 0.0 && *d < 100.0),
             details: x["details"].as_str().unwrap_or("").chars().take(600).collect(),
+            zone: x["zone"].as_i64().filter(|z| (1..=5).contains(z)),
+            pace: x["pace"].as_str().unwrap_or("").trim().chars().take(40).collect(),
+            structure: x["structure"].as_str().unwrap_or("").trim().chars().take(300).collect(),
         });
     }
     Ok(out)
@@ -108,6 +112,17 @@ pub fn validate(sessions: &[NewSession], start: &str, end: &str, goal_deadline: 
         }
         if !days.is_empty() && !days.contains(&d.weekday().number_from_monday()) {
             bad.push(format!("{} on {} is not one of the athlete's training days ({})", s.name, s.date, day_list(days)));
+        }
+        if s.kind == "running" {
+            match s.zone {
+                None => bad.push(format!("{} on {} needs a heart-rate zone (1-5)", s.name, s.date)),
+                Some(z) => {
+                    let fits = match s.intensity.as_str() { "easy" => z <= 2, "hard" => z >= 3, _ => (2..=4).contains(&z) };
+                    if !fits {
+                        bad.push(format!("{} on {}: zone {z} does not fit a {} session (easy = Z1-2, moderate = Z2-4, hard = Z3-5)", s.name, s.date, s.intensity));
+                    }
+                }
+            }
         }
         if blocked.contains(s.date.as_str()) {
             bad.push(format!("{} on {} falls on a day blocked by an open event", s.name, s.date));
@@ -189,7 +204,7 @@ mod tests {
     use super::*;
 
     fn s(date: &str, intensity: &str, minutes: i64) -> NewSession {
-        NewSession { date: date.into(), name: "Run".into(), kind: "running".into(), intensity: intensity.into(), minutes: Some(minutes), distance_km: None, details: String::new() }
+        NewSession { date: date.into(), name: "Run".into(), kind: "running".into(), intensity: intensity.into(), minutes: Some(minutes), distance_km: None, details: String::new(), zone: Some(match intensity { "hard" => 4, "moderate" => 3, _ => 2 }), pace: String::new(), structure: String::new() }
     }
     fn d(x: &str) -> NaiveDate { pd(x).unwrap() }
 
@@ -244,6 +259,20 @@ mod tests {
         assert!(e.iter().any(|x| x.contains("training days")), "{e:?}");
         assert_eq!(parse_days("6, 2,2,9,x"), vec![2, 6]);
         assert_eq!(day_list(&[1, 7]), "Monday, Sunday");
+    }
+    #[test]
+    fn running_sessions_need_a_fitting_zone() {
+        let mut v = vec![s("2027-01-05", "easy", 30)];
+        v[0].zone = None;
+        let e = validate(&v, "2027-01-04", "2027-01-10", None, &[], &[], d("2027-01-01"));
+        assert!(e.iter().any(|x| x.contains("needs a heart-rate zone")), "{e:?}");
+        v[0].zone = Some(4);
+        let e = validate(&v, "2027-01-04", "2027-01-10", None, &[], &[], d("2027-01-01"));
+        assert!(e.iter().any(|x| x.contains("does not fit")), "{e:?}");
+        v[0].zone = Some(2);
+        assert!(validate(&v, "2027-01-04", "2027-01-10", None, &[], &[], d("2027-01-01")).is_empty());
+        let j = sessions_from_json(&serde_json::json!([{"date":"2027-01-05","name":"x","zone":9,"pace":"5:00/km","structure":"4x4"}])).unwrap();
+        assert_eq!((j[0].zone, j[0].pace.as_str(), j[0].structure.as_str()), (None, "5:00/km", "4x4"));
     }
     #[test]
     fn week_labels() {
