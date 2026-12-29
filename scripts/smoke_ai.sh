@@ -47,6 +47,20 @@ curl -s $A $B/session/2 | grep -q 'class="bubble user"' && echo "ok   your messa
 curl -s -N --max-time 2 $A -H 'Datastar-Request: true' $B/session/2/events | grep -q "event: datastar-patch-elements" && echo "ok   event stream sends the chat" || { echo "FAIL event stream"; fail=1; }
 curl -s $A $B/session/2 | grep -q 'data-init="@get(' && echo "ok   page subscribes to the stream" || { echo "FAIL no subscription"; fail=1; }
 curl -s $A $B/session/2 | grep -q '<textarea class="chatinput"' && echo "ok   message box is a textarea" || { echo "FAIL textarea"; fail=1; }
+# photos in the chat: stored, shown, sent to the model as image blocks, fake images refused, deleted with the chat
+PH="data:image/jpeg;base64,$(printf '\xff\xd8\xff\xe0smoketest' | base64 | tr -d '\n')"
+FAKE_IMG="data:image/jpeg;base64,$(printf '<script>alert(1)</script>' | base64 | tr -d '\n')"
+check "photo send returns immediately" 200 "$(code $A -H 'Datastar-Request: true' -X POST $B/session/2/send --data-urlencode 'q=What+is+in+this+photo' --data-urlencode "imgs=$PH|$FAKE_IMG")"
+ok=0; for i in $(seq 1 40); do grep -q '"type": "image"' "$DIR/ai.log" && { ok=1; break; }; sleep 0.2; done
+[ $ok = 1 ] && echo "ok   the photo reached the model as an image block" || { echo "FAIL no image block sent"; fail=1; }
+sleep 1
+curl -s $A $B/session/2 > "$DIR/out.html"
+IID=$(grep -oE '/chat/image/[0-9]+' "$DIR/out.html" | head -1 | grep -oE '[0-9]+')
+[ -n "$IID" ] && echo "ok   the photo shows in the chat" || { echo "FAIL photo not shown"; fail=1; }
+[ "$(grep -oE '/chat/image/[0-9]+' "$DIR/out.html" | sort -u | wc -l)" = "1" ] && echo "ok   the fake image was refused" || { echo "FAIL fake image kept"; fail=1; }
+curl -s -D "$DIR/h.txt" -o /dev/null $A $B/chat/image/$IID; grep -qi "content-type: image/jpeg" "$DIR/h.txt" && grep -qi "nosniff" "$DIR/h.txt" && echo "ok   photo served as image, nosniff" || { echo "FAIL photo headers"; fail=1; }
+check "unknown photo is 404" 404 "$(code $A $B/chat/image/99999)"
+check "photo needs sign-in" 401 "$(code $B/chat/image/$IID)"
 # names, pins and tags (several per chat) with context for the coach
 code $A -X POST $B/session/start -d 'title=Marathon+plan' >/dev/null
 curl -s $A $B/sessions | grep -q "Marathon plan" && echo "ok   a new chat can be named" || { echo "FAIL named chat"; fail=1; }
@@ -65,8 +79,11 @@ check "rename" 303 "$(code $A -X POST $B/session/$CH/rename -d 'title=Spring+mar
 curl -s $A $B/session/$CH | grep -q 'class="titleform"' && echo "ok   title has an inline rename form" || { echo "FAIL inline rename form"; fail=1; }
 curl -s $A "$B/sessions?tag=1" | grep -q "Spring marathon" && echo "ok   tag filter finds the chat" || { echo "FAIL tag filter"; fail=1; }
 DEL=$(curl -s -D - -o /dev/null $A -X POST $B/session/start -d 'title=Throwaway' | grep -i '^location' | grep -oE '[0-9]+' | head -1)
+code $A -H 'Datastar-Request: true' -X POST $B/session/$DEL/send --data-urlencode 'q=x' --data-urlencode "imgs=$PH" >/dev/null; sleep 0.5
+PIMG=$(curl -s $A $B/session/$DEL | grep -oE '/chat/image/[0-9]+' | head -1 | grep -oE '[0-9]+')
 check "delete a chat" 303 "$(code $A -X POST $B/session/$DEL/delete -d "next=/session/$DEL")"
 curl -s $A $B/session/$DEL > "$DIR/out.html"; has "deleted chat is gone" "Not found"
+[ -n "$PIMG" ] && check "its photo is gone too" 404 "$(code $A $B/chat/image/$PIMG)"
 curl -s $A $B/sessions | grep -q "Throwaway" && { echo "FAIL deleted chat still listed"; fail=1; } || echo "ok   deleted chat not listed"
 # sessions: the automatic summaries session is stored but hidden
 curl -s $A $B/sessions > "$DIR/out.html"; grep -q "Summaries" "$DIR/out.html" && { echo "FAIL background session listed"; fail=1; } || echo "ok   background session hidden"

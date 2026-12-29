@@ -18,9 +18,17 @@ pub struct ToolCall {
     pub args: Value,
 }
 
+/// A photo attached to a user message (base64 of the JPEG/PNG/WebP bytes).
+#[derive(Clone, Debug)]
+pub struct Image {
+    pub mime: String,
+    pub b64: String,
+}
+
 #[derive(Clone, Debug)]
 pub enum Msg {
     User(String),
+    UserImages { text: String, images: Vec<Image> },
     Assistant { text: String, calls: Vec<ToolCall> },
     ToolResult { id: String, content: String },
 }
@@ -42,6 +50,11 @@ pub trait Llm: Send + Sync {
     async fn complete(&self, system: &str, msgs: &[Msg], tools: &[ToolDef]) -> Result<Reply>;
     /// Models this key can use. Doubles as a free, instant key-validity check.
     async fn list_models(&self) -> Result<Vec<String>>;
+}
+
+/// Can this provider look at photos? (The command-line providers get text only.)
+pub fn supports_images(provider: &str) -> bool {
+    matches!(provider, "anthropic" | "openai")
 }
 
 /// Sensible pre-selection from the live model list (the user can change it in Setup).

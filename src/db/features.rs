@@ -255,8 +255,53 @@ impl Db {
         let (r, t) = (role.to_string(), content.to_string());
         self.run(move |c| Ok(unit(c.execute("INSERT INTO session_msg (session_id, role, content) VALUES (?1,?2,?3)", params![id, r, t])?))).await
     }
+    /// Saves a message together with its photos (mime, bytes) and returns the message id.
+    pub async fn session_log_images(&self, id: i64, role: &str, content: &str, imgs: Vec<(String, Vec<u8>)>) -> Result<i64> {
+        let (r, t) = (role.to_string(), content.to_string());
+        self.run(move |c| {
+            let tx = c.unchecked_transaction()?;
+            tx.execute("INSERT INTO session_msg (session_id, role, content) VALUES (?1,?2,?3)", params![id, r, t])?;
+            let mid = tx.last_insert_rowid();
+            for (mime, data) in &imgs {
+                tx.execute("INSERT INTO session_msg_image (msg_id, mime, data) VALUES (?1,?2,?3)", params![mid, mime, data])?;
+            }
+            tx.commit()?;
+            Ok(mid)
+        })
+        .await
+    }
+    /// (message id, image id) pairs for the given messages, oldest image first.
+    pub async fn msg_images_for(&self, msg_ids: Vec<i64>) -> Result<Vec<(i64, i64)>> {
+        if msg_ids.is_empty() {
+            return Ok(vec![]);
+        }
+        self.run(move |c| {
+            let marks = vec!["?"; msg_ids.len()].join(",");
+            let mut st = c.prepare(&format!("SELECT msg_id, id FROM session_msg_image WHERE msg_id IN ({marks}) ORDER BY id"))?;
+            let it = st.query_map(rusqlite::params_from_iter(msg_ids.iter()), |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))?;
+            Ok(it.collect::<std::result::Result<Vec<_>, _>>()?)
+        })
+        .await
+    }
+    /// The photos of one message as (mime, bytes).
+    pub async fn msg_image_data(&self, msg_id: i64) -> Result<Vec<(String, Vec<u8>)>> {
+        self.run(move |c| {
+            let mut st = c.prepare("SELECT mime, data FROM session_msg_image WHERE msg_id = ?1 ORDER BY id")?;
+            let it = st.query_map(params![msg_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Vec<u8>>(1)?)))?;
+            Ok(it.collect::<std::result::Result<Vec<_>, _>>()?)
+        })
+        .await
+    }
+    pub async fn image_get(&self, id: i64) -> Result<Option<(String, Vec<u8>)>> {
+        self.run(move |c| {
+            let mut st = c.prepare("SELECT mime, data FROM session_msg_image WHERE id = ?1")?;
+            let it = st.query_map(params![id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Vec<u8>>(1)?)))?;
+            Ok(it.collect::<std::result::Result<Vec<_>, _>>()?.into_iter().next())
+        })
+        .await
+    }
     pub async fn session_msgs(&self, id: i64, n: i64) -> Result<Vec<Value>> {
-        self.run(move |c| rows(c, "SELECT role, content, created FROM (SELECT * FROM session_msg WHERE session_id = ?1 ORDER BY id DESC LIMIT ?2) ORDER BY id ASC", params![id, n])).await
+        self.run(move |c| rows(c, "SELECT id, role, content, created FROM (SELECT * FROM session_msg WHERE session_id = ?1 ORDER BY id DESC LIMIT ?2) ORDER BY id ASC", params![id, n])).await
     }
 
     // ---- exercises ---------------------------------------------------------------------

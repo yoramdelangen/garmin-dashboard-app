@@ -102,6 +102,7 @@ impl Db {
             c.execute_batch(include_str!("../../migrations/006_session_organise.sql"))?;
             c.execute_batch(include_str!("../../migrations/007_login.sql"))?;
             c.execute_batch(include_str!("../../migrations/008_training_plan.sql"))?;
+            c.execute_batch(include_str!("../../migrations/009_chat_images.sql"))?;
             plan::extend_plan(&c)?;
             lock_down(&path);
             Ok(Self { conn: Arc::new(Mutex::new(c)) })

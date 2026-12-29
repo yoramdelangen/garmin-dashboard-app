@@ -466,10 +466,24 @@ details.rowmenu summary{display:grid;width:44px;height:44px;margin:0}
 .composer{flex:1;min-width:0;display:flex;align-items:flex-end;gap:8px;background:var(--card);border:1px solid var(--line2);border-radius:26px;padding:5px 5px 5px 18px;transition:border-color .15s}
 .composer:focus-within{border-color:var(--acc)}
 html .composer textarea.chatinput{flex:1;min-width:0;width:auto;background:transparent;border:0;outline:0;box-shadow:none;border-radius:0;padding:9px 0;min-height:0;max-height:calc(6 * 1.4em + 18px);line-height:1.4;resize:none;overflow-y:auto;scrollbar-width:thin}
+.composer.withattach{padding-left:5px}
+.attachbtn{flex:none;width:40px;height:40px;min-height:0;padding:0;border:0;border-radius:50%;background:transparent;color:var(--mut,currentColor);display:grid;place-items:center;cursor:pointer;opacity:.8}
+.attachbtn:hover{opacity:1}.attachbtn:disabled{opacity:.3;cursor:default}
+.attachbtn svg{width:22px;height:22px}
+.chatform{flex-wrap:wrap}
+.attachrow{display:flex;gap:8px;flex:1 0 100%;padding:6px 4px 2px;overflow-x:auto}
+.attachrow[hidden]{display:none}
+.thumb{position:relative;flex:none;width:64px;height:64px}
+.thumb img{width:100%;height:100%;object-fit:cover;border-radius:12px;border:1px solid var(--line2);display:block}
+.thumbx{position:absolute;top:-6px;right:-6px;width:24px;height:24px;min-height:0;padding:0;border-radius:50%;border:1px solid var(--line2);background:var(--card);color:var(--fg,inherit);font-size:16px;line-height:1;display:grid;place-items:center;cursor:pointer}
+.bubble .shot{display:block;margin:0 0 6px}
+.bubble .shot img{display:block;max-width:100%;max-height:240px;border-radius:12px}
+html[data-theme=cockpit] .thumb img,html[data-theme=cockpit] .bubble .shot img{border-radius:3px}
 .sendbtn{flex:none;width:40px;height:40px;min-height:0;padding:0;border:0;border-radius:50%;background:var(--acc);color:var(--on);display:grid;place-items:center;cursor:pointer}
 .sendbtn svg{width:20px;height:20px}
 .sendbtn:disabled{opacity:.35;cursor:default}
 .composer:has(textarea:placeholder-shown) .sendbtn:not(:disabled){opacity:.5}
+html .composer.hasimg .sendbtn:not(:disabled){opacity:1}
 html[data-theme=cockpit] .composer{border-radius:4px;background:#0F1618;border-color:#2B4447}
 html[data-theme=cockpit] .composer:focus-within{border-color:#3DF5E0}
 html[data-theme=cockpit] .sendbtn{border-radius:2px}

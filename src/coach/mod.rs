@@ -253,10 +253,27 @@ async fn ask_inner(st: &std::sync::Arc<AppState>, question: &str, session: Optio
         Some(id) => st.db.session_msgs(id, 12).await.unwrap_or_default(),
         None => st.db.recent_chat(12).await.unwrap_or_default(),
     };
+    // photos: only the newest few go to the model (they cost tokens)
+    let mut photo_budget = 4usize;
+    let mut photos: std::collections::HashMap<i64, Vec<crate::ai::Image>> = Default::default();
+    if crate::ai::supports_images(st.cfg().ai_provider.as_deref().unwrap_or("anthropic")) {
+        use base64::Engine as _;
+        for row in history.iter().rev() {
+            let (Some(id), Some("user")) = (row["id"].as_i64(), row["role"].as_str()) else { continue };
+            if photo_budget == 0 { break; }
+            let data = st.db.msg_image_data(id).await.unwrap_or_default();
+            let imgs: Vec<crate::ai::Image> = data.into_iter().take(photo_budget).map(|(mime, d)| crate::ai::Image { mime, b64: base64::engine::general_purpose::STANDARD.encode(d) }).collect();
+            photo_budget -= imgs.len();
+            if !imgs.is_empty() { photos.insert(id, imgs); }
+        }
+    }
     for row in history {
         let content = row["content"].as_str().unwrap_or("").to_string();
         match row["role"].as_str() {
-            Some("user") => msgs.push(Msg::User(content)),
+            Some("user") => match row["id"].as_i64().and_then(|id| photos.remove(&id)) {
+                Some(images) => msgs.push(Msg::UserImages { text: content, images }),
+                None => msgs.push(Msg::User(content)),
+            },
             Some("assistant") => msgs.push(Msg::Assistant { text: content, calls: vec![] }),
             _ => {}
         }

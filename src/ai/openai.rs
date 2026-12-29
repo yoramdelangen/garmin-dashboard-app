@@ -36,6 +36,11 @@ impl Llm for OpenAi {
         for m in msgs {
             match m {
                 Msg::User(t) => messages.push(json!({"role": "user", "content": t})),
+                Msg::UserImages { text, images } => {
+                    let mut parts: Vec<Value> = vec![json!({"type": "text", "text": text})];
+                    parts.extend(images.iter().map(|i| json!({"type": "image_url", "image_url": {"url": format!("data:{};base64,{}", i.mime, i.b64)}})));
+                    messages.push(json!({"role": "user", "content": parts}));
+                }
                 Msg::Assistant { text, calls } => {
                     let mut o = json!({"role": "assistant", "content": if text.is_empty() { Value::Null } else { json!(text) }});
                     if !calls.is_empty() {

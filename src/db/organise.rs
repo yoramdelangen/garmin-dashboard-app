@@ -41,7 +41,7 @@ impl Db {
     pub async fn session_delete(&self, id: i64) -> Result<()> {
         self.run(move |c| {
             let tx = c.unchecked_transaction()?;
-            for q in ["DELETE FROM session_msg WHERE session_id = ?1", "DELETE FROM session_pin WHERE session_id = ?1", "DELETE FROM session_tag WHERE session_id = ?1", "DELETE FROM session WHERE id = ?1"] {
+            for q in ["DELETE FROM session_msg_image WHERE msg_id IN (SELECT id FROM session_msg WHERE session_id = ?1)", "DELETE FROM session_msg WHERE session_id = ?1", "DELETE FROM session_pin WHERE session_id = ?1", "DELETE FROM session_tag WHERE session_id = ?1", "DELETE FROM session WHERE id = ?1"] {
                 tx.execute(q, params![id])?;
             }
             tx.commit()?;

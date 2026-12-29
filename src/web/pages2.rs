@@ -559,11 +559,18 @@ pub async fn session_new(State(st): State<Shared>) -> Res<Redirect> {
 /// The message list of a chat: bubbles, then the coach's pending proposals as inline cards (approve/decline right there).
 async fn chat_block(st: &Shared, id: i64) -> anyhow::Result<Markup> {
     let msgs = st.db.session_msgs(id, 200).await?;
+    let photos = st.db.msg_images_for(msgs.iter().filter_map(|m| m["id"].as_i64()).collect()).await.unwrap_or_default();
     let recs = st.db.recs(Some("pending"), 5).await?;
     let working = st.chats.slot(id).status();
     Ok(html! {
         div #msgs aria-live="polite" {
-            @for m in &msgs { @if s(m, "role") == "assistant" { div class="bubble assistant md" { (super::md::render(s(m, "content"))) } } @else { div class=(format!("bubble {}", s(m, "role"))) { (s(m, "content")) } } }
+            @for m in &msgs { @if s(m, "role") == "assistant" { div class="bubble assistant md" { (super::md::render(s(m, "content"))) } } @else {
+                @let mine: Vec<i64> = photos.iter().filter(|(mid, _)| Some(*mid) == m["id"].as_i64()).map(|(_, iid)| *iid).collect();
+                div class=(format!("bubble {}", s(m, "role"))) {
+                    @for iid in &mine { a.shot href=(format!("/chat/image/{iid}")) target="_blank" rel="noopener" { img src=(format!("/chat/image/{iid}")) alt="Attached photo" loading="lazy"; } }
+                    @if !(s(m, "content") == PHOTO_ONLY && !mine.is_empty()) { (s(m, "content")) }
+                }
+            } }
             @for r in &recs {
                 div.bubble.assistant.proposal {
                     span.pill.warn { "Waiting for your approval" }
@@ -589,6 +596,7 @@ pub async fn session(State(st): State<Shared>, Path(id): Path<i64>, Query(q): Qu
     let empty = st.db.session_msgs(id, 1).await?.is_empty();
     let focus = st.db.session_focus(id).await?;
     let ai = st.llm().is_some();
+    let can_img = crate::ai::supports_images(st.cfg().ai_provider.as_deref().unwrap_or("anthropic"));
     let block = chat_block(&st, id).await?;
     let list = super::organise::sess_list(&st, Some(id), q.tag, false, &format!("/session/{id}")).await?;
     let (pills, tools) = super::organise::session_tools(&st, id, s(&sess, "title"), q.err.as_deref()).await?;
@@ -624,8 +632,13 @@ pub async fn session(State(st): State<Shared>, Path(id): Path<i64>, Query(q): Qu
         }
         (block)
         @if ai { div data-init=(format!("@get('/session/{id}/events')")) hidden {} }
+        @if can_img { input #chatfile type="file" accept="image/*" multiple hidden; }
         form.chatform data-chat method="post" action=(format!("/session/{id}/ask")) data-on:submit=(format!("@post('/session/{id}/send', {{contentType: 'form'}})")) {
-            div.composer {
+            @if can_img { div.attachrow hidden {} input type="hidden" name="imgs" value=""; }
+            div class=(if can_img { "composer withattach" } else { "composer" }) {
+                @if can_img {
+                    button.attachbtn type="button" disabled[!ai] aria-label="Attach a photo" title="Attach a photo" { svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" { rect x="3" y="4" width="18" height="16" rx="3" {} circle cx="9" cy="10" r="1.6" {} path d="M21 16l-5-5-8 8" {} } }
+                }
                 textarea.chatinput name="q" rows="1" placeholder="Message your coach" required maxlength="2000" autocomplete="off" enterkeyhint="send" aria-label="Message" disabled[!ai] {}
                 button.sendbtn disabled[!ai] aria-label="Send" title="Send" { svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" { path d="M12 19V5M5 12l7-7 7 7" {} } }
             }
@@ -635,18 +648,49 @@ pub async fn session(State(st): State<Shared>, Path(id): Path<i64>, Query(q): Qu
 /// Chat send: saves your message, starts the answer in the background and returns at once.
 /// The answer arrives over the session's event stream (`session_events`), also if you leave and come back.
 pub async fn session_send(State(st): State<Shared>, Path(id): Path<i64>, Form(f): Form<Ask>) -> Res<Markup> {
-    start_answer(&st, id, &f.q).await?;
+    let imgs = if crate::ai::supports_images(st.cfg().ai_provider.as_deref().unwrap_or("anthropic")) { parse_images(&f.imgs) } else { vec![] };
+    start_answer_images(&st, id, &f.q, imgs).await?;
     Ok(chat_block(&st, id).await?)
 }
 /// Saves the question in the chat and starts the coach's answer in the background (no-op when empty, unknown chat, no AI, or the coach is still busy).
 pub(super) async fn start_answer(st: &Shared, id: i64, question: &str) -> anyhow::Result<()> {
-    let q = question.trim().chars().take(2000).collect::<String>();
+    start_answer_images(st, id, question, vec![]).await
+}
+/// Text stored for a message that has photos but no words.
+const PHOTO_ONLY: &str = "(photo)";
+/// Photos from the chat box: the `imgs` field holds `data:` URLs separated by `|` (the browser resizes them first).
+/// At most 3, each at most ~1 MB decoded, and only real JPEG/PNG/WebP bytes (checked by their first bytes, not by the claimed type).
+pub(crate) fn parse_images(raw: &str) -> Vec<(String, Vec<u8>)> {
+    use base64::Engine as _;
+    raw.split('|').filter(|x| !x.is_empty()).take(8).filter_map(|u| {
+        let (_, b64) = u.strip_prefix("data:")?.split_once(";base64,")?;
+        let data = base64::engine::general_purpose::STANDARD.decode(b64).ok()?;
+        if data.is_empty() || data.len() > 1_000_000 { return None; }
+        let mime = if data.starts_with(&[0xFF, 0xD8, 0xFF]) { "image/jpeg" }
+            else if data.starts_with(&[0x89, b'P', b'N', b'G']) { "image/png" }
+            else if data.len() > 12 && &data[0..4] == b"RIFF" && &data[8..12] == b"WEBP" { "image/webp" }
+            else { return None };
+        Some((mime.to_string(), data))
+    }).take(3).collect()
+}
+/// A stored photo (login required like every page); only the three image types above are ever served.
+pub async fn chat_image(State(st): State<Shared>, Path(id): Path<i64>) -> Res<Response> {
+    let Some((mime, data)) = st.db.image_get(id).await? else { return Ok(StatusCode::NOT_FOUND.into_response()) };
+    Ok((
+        [(h::CONTENT_TYPE, mime), (h::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()), (h::CONTENT_SECURITY_POLICY, "default-src 'none'; sandbox".to_string()), (h::CACHE_CONTROL, "private, max-age=31536000, immutable".to_string())],
+        data,
+    ).into_response())
+}
+pub(super) async fn start_answer_images(st: &Shared, id: i64, question: &str, imgs: Vec<(String, Vec<u8>)>) -> anyhow::Result<()> {
+    let mut q = question.trim().chars().take(2000).collect::<String>();
+    if q.is_empty() && !imgs.is_empty() { q = PHOTO_ONLY.to_string(); }
     if !q.is_empty() && st.db.session_get(id).await?.is_some() {
         let slot = st.chats.slot(id);
         if st.llm().is_some() && slot.start("Thinking…") {
             let first = st.db.session_msgs(id, 1).await?.is_empty();
             if first && st.db.session_get(id).await?.is_some_and(|x| s(&x, "title") == "New chat") { st.db.session_rename(id, &clean(&q, 50)).await?; }
-            if let Err(e) = st.db.session_log(id, "user", &q).await { slot.finish(); return Err(e); }
+            let saved = if imgs.is_empty() { st.db.session_log(id, "user", &q).await } else { st.db.session_log_images(id, "user", &q, imgs).await.map(|_| ()) };
+            if let Err(e) = saved { slot.finish(); return Err(e); }
             let st2 = st.clone();
             tokio::spawn(async move {
                 let slot = st2.chats.slot(id);
@@ -679,7 +723,7 @@ pub async fn session_events(State(st): State<Shared>, Path(id): Path<i64>) -> im
     )
 }
 #[derive(Deserialize)]
-pub struct Ask { q: String }
+pub struct Ask { q: String, #[serde(default)] imgs: String }
 pub async fn session_ask(State(st): State<Shared>, Path(id): Path<i64>, Form(f): Form<Ask>) -> Res<Redirect> {
     let q = f.q.trim().chars().take(2000).collect::<String>();
     if q.is_empty() || st.db.session_get(id).await?.is_none() { return Ok(Redirect::to("/coach")); }
@@ -846,5 +890,26 @@ mod target_tests {
         assert_eq!(p("zone2", "", "70%"), Some(70.0));
         assert_eq!(p("weight", "", "abc"), None);
         assert_eq!(p("race", "5", "fast"), None);
+    }
+}
+
+#[cfg(test)]
+mod image_tests {
+    use super::parse_images;
+    use base64::Engine as _;
+    fn url(bytes: &[u8], mime: &str) -> String { format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)) }
+    #[test]
+    fn only_real_images_within_limits_pass() {
+        let jpg = [0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3];
+        let png = [0x89, b'P', b'N', b'G', 1, 2];
+        let html = b"<script>alert(1)</script>";
+        let raw = [url(&jpg, "image/jpeg"), url(&png, "image/png"), url(html, "image/jpeg"), "garbage".to_string(), url(&jpg, "image/jpeg"), url(&jpg, "image/jpeg")].join("|");
+        let got = parse_images(&raw);
+        assert_eq!(got.len(), 3, "at most three are looked at, and the fake image is dropped");
+        assert_eq!(got[0].0, "image/jpeg");
+        assert_eq!(got[1].0, "image/png");
+        let big = vec![0xFF, 0xD8, 0xFF].into_iter().chain(std::iter::repeat(0).take(1_000_001)).collect::<Vec<u8>>();
+        assert!(parse_images(&url(&big, "image/jpeg")).is_empty(), "too large");
+        assert!(parse_images("").is_empty());
     }
 }

@@ -37,6 +37,11 @@ impl Llm for Anthropic {
         for m in msgs {
             match m {
                 Msg::User(t) => messages.push(json!({"role": "user", "content": t})),
+                Msg::UserImages { text, images } => {
+                    let mut blocks: Vec<Value> = images.iter().map(|i| json!({"type": "image", "source": {"type": "base64", "media_type": i.mime, "data": i.b64}})).collect();
+                    blocks.push(json!({"type": "text", "text": text}));
+                    messages.push(json!({"role": "user", "content": blocks}));
+                }
                 Msg::Assistant { text, calls } => {
                     let mut blocks = vec![];
                     if !text.is_empty() {

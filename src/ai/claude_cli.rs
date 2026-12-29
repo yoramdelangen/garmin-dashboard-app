@@ -25,6 +25,7 @@ impl ClaudeCli {
         for m in msgs {
             match m {
                 Msg::User(t) => p.push_str(&format!("User: {t}\n")),
+                Msg::UserImages { text, images } => p.push_str(&format!("User: {text} [{} photo(s) attached; you cannot see photos with this provider, say so if they matter]\n", images.len())),
                 Msg::Assistant { text, .. } if !text.is_empty() => p.push_str(&format!("Coach: {text}\n")),
                 _ => {}
             }
