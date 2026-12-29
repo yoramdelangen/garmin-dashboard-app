@@ -7,6 +7,7 @@ Rules: add a line under `## Unreleased` for every change you would notice as a u
 ## Unreleased
 
 ### Added
+- Your average heart rate during sleep is now synced from Garmin: it shows on the Sleep page (tile and 4-week comparison) and the coach can read it. Nights already synced are filled in automatically.
 - Zones fill themselves from your Garmin data: the threshold heart rate comes from the newest run where Garmin reports it, the max heart rate from your highest run heart rate of the past year, and the zones follow from those. The Zones page says where each number came from; type a value only if you want to override it.
 - Heart-rate zones can follow Garmin's default setup: enter your lactate threshold heart rate on the Zones page and tap "Garmin zones from threshold" to get Z1 64-75%, Z2 76-85%, Z3 86-97%, Z4 98-102% and Z5 above 103%. The coach and the plan use these bpm ranges, and the zones are now named like Garmin's (Warm-up, Easy, Aerobic, Threshold, Maximum).
 - Training plans now work in heart-rate zones and tempos: every run has a zone (Z1-Z5 with your bpm range), a target pace and, for quality sessions, a structure such as warm-up, 4x4 min Z4, cool-down. The coach is told your zones and must follow them.

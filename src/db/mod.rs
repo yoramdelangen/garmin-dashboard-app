@@ -17,9 +17,9 @@ use std::{
     time::Duration,
 };
 
-const DAILY_COLS: [&str; 9] = [
+const DAILY_COLS: [&str; 10] = [
     "steps", "resting_hr", "stress_avg", "body_battery_high", "body_battery_low",
-    "sleep_hours", "sleep_score", "hrv_last_night", "hrv_weekly_avg",
+    "sleep_hours", "sleep_score", "hrv_last_night", "hrv_weekly_avg", "sleep_avg_hr",
 ];
 const ACT_NUM: [&str; 4] = ["distance_m", "duration_s", "avg_hr", "calories"];
 const RUN_COLS: [&str; 16] = [

@@ -42,6 +42,9 @@ pub(super) fn extend_plan(c: &rusqlite::Connection) -> Result<()> {
     add_cols(c, "planned_session", &[("zone", "INTEGER"), ("pace", "TEXT NOT NULL DEFAULT ''"), ("structure", "TEXT NOT NULL DEFAULT ''")])?;
     // a chat can be about the plan ("plan") or one planned session ("ps:<id>"); the coach then gets that context
     add_cols(c, "session", &[("focus", "TEXT")])?;
+    // average heart rate during sleep: new column, filled from the stored Garmin JSON for nights synced before
+    add_cols(c, "daily", &[("sleep_avg_hr", "REAL")])?;
+    c.execute_batch("UPDATE daily SET sleep_avg_hr = COALESCE(json_extract(raw, '$.sleep.avgHeartRate'), json_extract(raw, '$.sleep.dailySleepDTO.avgHeartRate')) WHERE sleep_avg_hr IS NULL AND json_valid(raw)")?;
     Ok(())
 }
 

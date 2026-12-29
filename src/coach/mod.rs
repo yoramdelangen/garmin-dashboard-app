@@ -21,7 +21,7 @@ pub fn tools() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "get_daily_metrics",
-            description: "Daily health rows (sleep_hours, sleep_score, hrv_last_night, resting_hr, stress_avg, body_battery_high/low, steps) for the last N days, oldest first.",
+            description: "Daily health rows (sleep_hours, sleep_score, hrv_last_night, resting_hr, sleep_avg_hr (average heart rate during sleep), stress_avg, body_battery_high/low, steps) for the last N days, oldest first.",
             schema: json!({"type":"object","properties":{"days":{"type":"integer","minimum":1,"maximum":180}},"required":["days"]}),
         },
         ToolDef {

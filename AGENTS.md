@@ -64,6 +64,7 @@ Planned work is tracked in `ROADMAP.md` (keep it updated). Older notes:
 - One page per activity: `/activity/{id}` with linkable tabs (`?tab=laps|feel`, plain links). Run parts live in `web/running.rs` (`run_stats/run_zones/run_intervals/run_laps`); other types use `generic_stats`. `/running/{id}` only redirects. Add new type-specific blocks there, not new pages.
 
 ## Morning check-in + sleep & feel (2026-12-28)
+- `daily.sleep_avg_hr` (average HR during sleep) is added by `db::plan::extend_plan` (add_cols) and back-filled from `raw.sleep.avgHeartRate`; the sync fills it from the sleep response; shown on the Sleep page.
 - `migrations/004_checkin.sql`: table `checkin(date, rested 1-5, legs, tags JSON)`, one per morning, SQL in `src/db/features.rs`. Paired by date with that morning's `daily` row.
 - `src/feel.rs` (pure, unit-tested): `pairs`, `read` (Pearson r for hours/HRV/RHR/score/battery + tag effects, needs `NEEDED`=10 synced nights and >=3 nights per tag before claiming anything), `night_message` (personal "Last night" text, works before the night has synced), `together`/`disagree`, `suggestions` (ask box).
 - `src/web/today.rs`: Today parts (night card `#night`, Watch/You/Together row, check-in form, Sleep & feel card with server-rendered SVG scatter, Ask box). POST `/checkin` (plain form -> redirect), POST `/ask` (new chat -> 307 to `/session/{id}/ask`). `static/ask.js` only adds the suggestion dropdown. "Recent workouts" list removed from Today (runs: ask the coach / Activity tab).

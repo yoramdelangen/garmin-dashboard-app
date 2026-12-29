@@ -326,6 +326,7 @@ pub async fn sleep(State(st): State<Shared>) -> Res<Markup> {
                 div.tile { div.label { "Score" } div.value { (num(&n, "sleep_score").map(|x| format!("{x:.0}")).unwrap_or("–".into())) } }
                 div.tile { div.label { "Total" } div.value { (num(&n, "sleep_hours").map(ins::hm).unwrap_or("–".into())) } }
                 div.tile { div.label { "Resting HR" } div.value { (num(&n, "resting_hr").map(|x| format!("{x:.0}")).unwrap_or("–".into())) span.unit { " bpm" } } }
+                div.tile { div.label { "Sleep HR" } div.value { (num(&n, "sleep_avg_hr").map(|x| format!("{x:.0}")).unwrap_or("–".into())) span.unit { " bpm" } } }
             }
             div.card.tint { b.tl { "Summary" } p style="margin:.3rem 0 0" { (text) } }
             h2 { "Against your last 4 weeks" }
@@ -334,6 +335,7 @@ pub async fn sleep(State(st): State<Shared>) -> Res<Markup> {
                 tbody {
                     tr { td { "Sleep" } td { (num(&n, "sleep_hours").map(ins::hm).unwrap_or("–".into())) } td { (avg("sleep_hours").map(ins::hm).unwrap_or("–".into())) } }
                     tr { td { "HRV" } td { (num(&n, "hrv_last_night").map(|x| format!("{x:.0} ms")).unwrap_or("–".into())) } td { (avg("hrv_last_night").map(|x| format!("{x:.0} ms")).unwrap_or("–".into())) } }
+                    tr { td { "Avg HR in sleep" } td { (num(&n, "sleep_avg_hr").map(|x| format!("{x:.0}")).unwrap_or("–".into())) } td { (avg("sleep_avg_hr").map(|x| format!("{x:.0}")).unwrap_or("–".into())) } }
                     tr { td { "Resting HR" } td { (num(&n, "resting_hr").map(|x| format!("{x:.0}")).unwrap_or("–".into())) } td { (avg("resting_hr").map(|x| format!("{x:.0}")).unwrap_or("–".into())) } }
                 }
             } }

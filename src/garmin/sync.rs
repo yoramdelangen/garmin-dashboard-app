@@ -46,6 +46,7 @@ pub async fn sync_days(g: &Garmin, db: &Db, days: i64) -> Result<usize> {
             "sleep_hours": find_f64(&sl, &["sleepTimeSeconds"]).map(|x| x / 3600.0),
             "sleep_score": sl.pointer("/dailySleepDTO/sleepScores/overall/value").and_then(|x| x.as_f64())
                 .or_else(|| find_f64(&sl, &["overallScore"])),
+            "sleep_avg_hr": sl.get("avgHeartRate").and_then(|x| x.as_f64()).or_else(|| sl.pointer("/dailySleepDTO/avgHeartRate").and_then(|x| x.as_f64())),
             "hrv_last_night": find_f64(&h, &["lastNightAvg"]),
             "hrv_weekly_avg": find_f64(&h, &["weeklyAvg"]),
             "raw": {"summary": summary, "sleep": sleep, "hrv": hrv},
