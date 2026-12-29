@@ -14,6 +14,7 @@ Target: Raspberry Pi (arm64, docker compose, single container). Mobile-first ser
 - New agent capability = a `ToolDef` + a match arm in `src/coach/mod.rs::run_tool`. Tools must return compact JSON.
 - Coach must never invent metrics; always fetch via tools. Durable user facts go to `memory` via `remember` (searched with SQLite FTS5).
 - UI: handlers return maud `Markup` fragments (each with a stable `id`); `datastar_sse` middleware in `web/mod.rs` turns them into `datastar-patch-elements` SSE events when the request has `Datastar-Request` (redirects become a navigation event); keep touch targets >= 44px; verify at 390px width.
+- **Commits follow Conventional Commits** (https://www.conventionalcommits.org/): `type(scope): summary`, details in "Commit messages (mandatory)" below. Check every message before committing.
 - **Changelog is mandatory**: every change a user could notice (feature, behaviour change, fix, new setting or page) gets a line in `CHANGELOG.md` under `## Unreleased` in the same commit, in plain words. Pure refactors, tests and docs are exempt. Never finish a task without checking this.
 - Before finishing: update `CHANGELOG.md` (see above), then `cargo check && cargo test`.
 
@@ -95,7 +96,7 @@ Planned work is tracked in `ROADMAP.md` (keep it updated). Older notes:
 - Goals (`aim`, old `goal`) are global and independent of plans: a plan may link to one (`aim_id`, deadline) but never owns or replaces goals. Do not merge them into the Training tab.
 
 ## Commit messages (mandatory)
-Use Conventional Commits, the style already used in this repository's history:
+Conventional Commits (https://www.conventionalcommits.org/) are the owner's decision for this repository, the style already used in this repository's history:
 - Subject: `type(scope): summary`. Types: `feat`, `fix`, `refactor`, `docs`, `test`, `chore`, `ci`, `perf`. Scope is the area (`plan`, `chat`, `coach`, `auth`, `pwa`, `ui`, `sync`, `release`...) and can be left out for repo-wide changes.
 - The summary is lower case, imperative ("add", "fix", "remove", not "added" or "adds"), has no full stop and is at most 72 characters. It says what the change does for the project, never how you got there ("polish", "stuff", "wip", "updates" and "fixes" say nothing).
 - One logical change per commit. Do not mix a feature, a refactor and docs in one subject joined by commas or semicolons.
@@ -112,6 +113,7 @@ Use Conventional Commits, the style already used in this repository's history:
 
 ## Decisions (do not undo without asking the owner)
 - 2026-12-17 SQLite only (no database server). One file, bound parameters only.
+- 2026-12-29: commit messages use Conventional Commits (see "Commit messages (mandatory)"). History was reworded to match.
 - Recommend first: the coach and outside clients never change the plan on their own. Today's change = `recommend_change` (pending until approved). Training plans are drafts until activated; changes to an active plan are proposals shown as before/after and need a second approval; proactive re-plan suggestions only suggest.
 - The coach writes (goals, weekly schedule, plans) only when the athlete asked or agreed in that chat, and only the app's own coach can (never `OUTSIDE_TOOLS`).
 - An active dated plan REPLACES the weekly schedule on the dates it covers; the weekly schedule ("Weekly routine") is the fallback outside a plan.
