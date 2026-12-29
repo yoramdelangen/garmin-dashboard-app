@@ -6,6 +6,8 @@ Rules: add a line under `## Unreleased` for every change you would notice as a u
 
 ## Unreleased
 
+## 0.1.0 - 2026-12-29
+
 ### Added
 - Training plans now work in heart-rate zones and tempos: every run has a zone (Z1-Z5 with your bpm range), a target pace and, for quality sessions, a structure such as warm-up, 4x4 min Z4, cool-down. The coach is told your zones and must follow them.
 - Tap a session in the plan calendar (or in Coming up) to see its details: duration, distance, zone and bpm, tempo, structure, and your zone table.
