@@ -12,8 +12,20 @@ Rules: add a line under `## Unreleased` for every change you would notice as a u
 - Two-step verification with an authenticator app, plus recovery codes in case you lose the app.
 - Sign in another device by scanning a QR code from a device you are already signed in on.
 - Sign out on this device, or on all devices at once.
+- A "new version is ready" bar with a Refresh button when the installed app has an update, and a "Check for updates" button in Settings.
+- The version number shows at the bottom of the sidebar and of every page. Development builds also show the build number and time.
+- Rename a chat in place: hover the title, click the pencil, then Save or Discard.
+- The coach can now add and finish goals and put workouts on your weekly schedule when you ask or agree.
+- Training plans with dates: ask the coach (or use the form on the Training page) for an 8 to 12 week plan. It is saved as a draft first and changes nothing until you activate it. An active plan replaces your weekly schedule on the days it covers, shows on Today, and is matched with your Garmin activities.
+- Pick your training days. Plans only use those days.
+- The coach suggests adjusting your plan after three short nights, three low-readiness days, a new injury or missed sessions. It only suggests: you say yes, review the before and after, and approve again.
 
 ### Changed
+- The Plan tab and "AI training plans" are now one Training tab. It shows your plan as a table (your training days across, four weeks down, with week numbers). The weekly schedule is still there as "Weekly routine". The old addresses /plans and /schedule open the same page.
+- On a desktop or tablet the text and spacing are smaller so more fits on screen.
+- Sleep shows as hours and minutes (6 h 36) instead of decimals.
+- When you need to sign in, the sign-in form appears on the page you asked for instead of redirecting. The username is always asked and is filled in when this device has signed in before.
+- Buttons stacked in a card now have spacing between them.
 - After updating you have to sign in once with your password, because the old browser login no longer applies.
 
 ## 0.0.4 - 2026-12-28
