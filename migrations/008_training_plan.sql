@@ -1,19 +1,9 @@
 -- Dated multi-week training plans. Idempotent.
 -- status: draft (proposed, changes nothing) | active (replaces the weekly schedule on the dates it covers) | done | cancelled.
 -- A draft with `replaces` set is a proposed change to an active plan: applying it swaps the future sessions of that plan.
-CREATE TABLE IF NOT EXISTS training_plan (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  title TEXT NOT NULL,
-  aim_id INTEGER,
-  start_date TEXT NOT NULL,
-  end_date TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'draft',
-  summary TEXT NOT NULL DEFAULT '',
-  replaces INTEGER,
-  goal_deadline TEXT,
-  created TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
-  activated TEXT
-);
+-- Plans live in the existing `plan` table, extended with columns in db::extend_plan (SQLite cannot ADD COLUMN idempotently in SQL).
+-- plan.status: text (old markdown plan) | draft | active | done | cancelled. A draft with `replaces` set is a proposed change to that active plan.
+-- plan.markdown holds the plan's summary text.
 -- intensity: easy | moderate | hard. kind: running | exercise | mobility. status: planned | done | skipped.
 CREATE TABLE IF NOT EXISTS planned_session (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

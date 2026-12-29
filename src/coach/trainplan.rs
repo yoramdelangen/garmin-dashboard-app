@@ -24,7 +24,7 @@ pub async fn blocked_dates(st: &AppState) -> Result<Vec<String>> {
 
 fn compact(p: &Value, sessions: &[Value]) -> Value {
     let list: Vec<Value> = sessions.iter().map(|s| json!({"id": s["id"], "date": s["date"], "name": s["name"], "kind": s["kind"], "intensity": s["intensity"], "minutes": s["minutes"], "status": s["status"]})).collect();
-    json!({"id": p["id"], "title": p["title"], "status": p["status"], "start": p["start_date"], "end": p["end_date"], "summary": p["summary"], "sessions": list})
+    json!({"id": p["id"], "title": p["title"], "status": p["status"], "start": p["start_date"], "end": p["end_date"], "summary": p["markdown"], "sessions": list})
 }
 
 async fn deadline_of(st: &AppState, aim_id: Option<i64>) -> Result<Option<String>> {

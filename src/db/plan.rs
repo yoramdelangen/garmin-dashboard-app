@@ -16,15 +16,39 @@ pub struct NewSession {
     pub details: String,
 }
 
+/// Adds the dated-plan columns to the old `plan` table (idempotent). Old text plans keep status 'text'.
+pub(super) fn extend_plan(c: &rusqlite::Connection) -> Result<()> {
+    let have: Vec<String> = c.prepare("SELECT name FROM pragma_table_info('plan')")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
+    for (col, ddl) in [
+        ("aim_id", "INTEGER"),
+        ("start_date", "TEXT"),
+        ("end_date", "TEXT"),
+        ("status", "TEXT NOT NULL DEFAULT 'text'"),
+        ("replaces", "INTEGER"),
+        ("goal_deadline", "TEXT"),
+        ("activated", "TEXT"),
+    ] {
+        if !have.iter().any(|h| h == col) {
+            c.execute_batch(&format!("ALTER TABLE plan ADD COLUMN {col} {ddl}"))?;
+        }
+    }
+    c.execute_batch("CREATE INDEX IF NOT EXISTS plan_status ON plan (status)")?;
+    Ok(())
+}
+
 impl Db {
     #[allow(clippy::too_many_arguments)]
     pub async fn plan_create(&self, title: &str, aim_id: Option<i64>, start: &str, end: &str, summary: &str, replaces: Option<i64>, goal_deadline: Option<String>, sessions: Vec<NewSession>) -> Result<i64> {
         let (t, s, e, su) = (title.to_string(), start.to_string(), end.to_string(), summary.to_string());
         self.run(move |c| {
             let tx = c.unchecked_transaction()?;
+            let weeks = match (chrono::NaiveDate::parse_from_str(&s, "%Y-%m-%d"), chrono::NaiveDate::parse_from_str(&e, "%Y-%m-%d")) {
+                (Ok(a), Ok(b)) => ((b - a).num_days() + 7) / 7,
+                _ => 1,
+            };
             tx.execute(
-                "INSERT INTO training_plan (title, aim_id, start_date, end_date, summary, replaces, goal_deadline) VALUES (?1,?2,?3,?4,?5,?6,?7)",
-                params![t, aim_id, s, e, su, replaces, goal_deadline],
+                "INSERT INTO plan (title, weeks, markdown, aim_id, start_date, end_date, status, replaces, goal_deadline) VALUES (?1,?2,?3,?4,?5,?6,'draft',?7,?8)",
+                params![t, weeks, su, aim_id, s, e, replaces, goal_deadline],
             )?;
             let id = tx.last_insert_rowid();
             for x in &sessions {
@@ -39,13 +63,13 @@ impl Db {
         .await
     }
     pub async fn plan_get(&self, id: i64) -> Result<Option<Value>> {
-        self.run(move |c| Ok(rows(c, "SELECT * FROM training_plan WHERE id = ?1", params![id])?.into_iter().next())).await
+        self.run(move |c| Ok(rows(c, "SELECT * FROM plan WHERE id = ?1", params![id])?.into_iter().next())).await
     }
     pub async fn plan_active(&self) -> Result<Option<Value>> {
-        self.run(|c| Ok(rows(c, "SELECT * FROM training_plan WHERE status = 'active' ORDER BY id DESC LIMIT 1", [])?.into_iter().next())).await
+        self.run(|c| Ok(rows(c, "SELECT * FROM plan WHERE status = 'active' ORDER BY id DESC LIMIT 1", [])?.into_iter().next())).await
     }
     pub async fn plan_drafts(&self) -> Result<Vec<Value>> {
-        self.run(|c| rows(c, "SELECT * FROM training_plan WHERE status = 'draft' ORDER BY id DESC", [])).await
+        self.run(|c| rows(c, "SELECT * FROM plan WHERE status = 'draft' ORDER BY id DESC", [])).await
     }
     pub async fn plan_sessions(&self, plan_id: i64) -> Result<Vec<Value>> {
         self.run(move |c| rows(c, "SELECT * FROM planned_session WHERE plan_id = ?1 ORDER BY date, id", params![plan_id])).await
@@ -56,7 +80,7 @@ impl Db {
         self.run(move |c| {
             rows(
                 c,
-                "SELECT s.*, p.title AS plan_title FROM planned_session s JOIN training_plan p ON p.id = s.plan_id \
+                "SELECT s.*, p.title AS plan_title FROM planned_session s JOIN plan p ON p.id = s.plan_id \
                  WHERE p.status = 'active' AND s.date >= ?1 AND s.date <= ?2 ORDER BY s.date, s.id",
                 params![f, t],
             )
@@ -80,7 +104,7 @@ impl Db {
         self.run(move |c| {
             rows(
                 c,
-                "SELECT s.* FROM planned_session s JOIN training_plan p ON p.id = s.plan_id \
+                "SELECT s.* FROM planned_session s JOIN plan p ON p.id = s.plan_id \
                  WHERE p.status = 'active' AND s.status = 'planned' AND s.date <= ?1 AND s.date >= date(?1, '-14 days') ORDER BY s.date",
                 params![d],
             )
@@ -91,7 +115,7 @@ impl Db {
     pub async fn plan_discard(&self, id: i64) -> Result<bool> {
         self.run(move |c| {
             let tx = c.unchecked_transaction()?;
-            let n = tx.execute("DELETE FROM training_plan WHERE id = ?1 AND status = 'draft'", params![id])?;
+            let n = tx.execute("DELETE FROM plan WHERE id = ?1 AND status = 'draft'", params![id])?;
             if n == 1 {
                 tx.execute("DELETE FROM planned_session WHERE plan_id = ?1", params![id])?;
             }
@@ -102,7 +126,7 @@ impl Db {
     }
     pub async fn plan_cancel(&self, id: i64) -> Result<()> {
         self.run(move |c| {
-            c.execute("UPDATE training_plan SET status = 'cancelled' WHERE id = ?1 AND status = 'active'", params![id])?;
+            c.execute("UPDATE plan SET status = 'cancelled' WHERE id = ?1 AND status = 'active'", params![id])?;
             Ok(())
         })
         .await
@@ -113,23 +137,23 @@ impl Db {
         self.run(move |c| {
             let tx = c.unchecked_transaction()?;
             let (status, start, end, replaces): (String, String, String, Option<i64>) =
-                tx.query_row("SELECT status, start_date, end_date, replaces FROM training_plan WHERE id = ?1", params![id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+                tx.query_row("SELECT status, start_date, end_date, replaces FROM plan WHERE id = ?1", params![id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
             if status != "draft" {
                 bail!("only a draft can be activated");
             }
             let active_id = if let Some(old) = replaces {
-                let old_ok: i64 = tx.query_row("SELECT COUNT(*) FROM training_plan WHERE id = ?1 AND status = 'active'", params![old], |r| r.get(0))?;
+                let old_ok: i64 = tx.query_row("SELECT COUNT(*) FROM plan WHERE id = ?1 AND status = 'active'", params![old], |r| r.get(0))?;
                 if old_ok == 0 {
                     bail!("the plan this change was made for is no longer active");
                 }
                 tx.execute("DELETE FROM planned_session WHERE plan_id = ?1 AND date >= ?2 AND status = 'planned'", params![old, start])?;
                 tx.execute("UPDATE planned_session SET plan_id = ?1 WHERE plan_id = ?2", params![old, id])?;
-                tx.execute("UPDATE training_plan SET end_date = MAX(end_date, ?2) WHERE id = ?1", params![old, end])?;
-                tx.execute("DELETE FROM training_plan WHERE id = ?1", params![id])?;
+                tx.execute("UPDATE plan SET end_date = MAX(end_date, ?2) WHERE id = ?1", params![old, end])?;
+                tx.execute("DELETE FROM plan WHERE id = ?1", params![id])?;
                 old
             } else {
-                tx.execute("UPDATE training_plan SET status = 'cancelled' WHERE status = 'active'", [])?;
-                tx.execute("UPDATE training_plan SET status = 'active', activated = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = ?1", params![id])?;
+                tx.execute("UPDATE plan SET status = 'cancelled' WHERE status = 'active'", [])?;
+                tx.execute("UPDATE plan SET status = 'active', activated = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = ?1", params![id])?;
                 id
             };
             tx.commit()?;
@@ -141,7 +165,7 @@ impl Db {
     pub async fn plans_close_finished(&self, today: &str) -> Result<()> {
         let t = today.to_string();
         self.run(move |c| {
-            c.execute("UPDATE training_plan SET status = 'done' WHERE status = 'active' AND end_date < ?1", params![t])?;
+            c.execute("UPDATE plan SET status = 'done' WHERE status = 'active' AND end_date < ?1", params![t])?;
             Ok(())
         })
         .await
@@ -166,7 +190,7 @@ impl Db {
         .await
     }
     pub async fn nudge_pending(&self) -> Result<Option<Value>> {
-        self.run(|c| Ok(rows(c, "SELECT n.* FROM replan_nudge n JOIN training_plan p ON p.id = n.plan_id WHERE n.status = 'pending' AND p.status = 'active' ORDER BY n.id DESC LIMIT 1", [])?.into_iter().next())).await
+        self.run(|c| Ok(rows(c, "SELECT n.* FROM replan_nudge n JOIN plan p ON p.id = n.plan_id WHERE n.status = 'pending' AND p.status = 'active' ORDER BY n.id DESC LIMIT 1", [])?.into_iter().next())).await
     }
     pub async fn nudge_get(&self, id: i64) -> Result<Option<Value>> {
         self.run(move |c| Ok(rows(c, "SELECT * FROM replan_nudge WHERE id = ?1", params![id])?.into_iter().next())).await
@@ -237,4 +261,29 @@ mod tests {
         assert!(db.nudge_add("sleep:2027-01-12", "sleep", a, "bad nights", "2027-01-13", 7).await.unwrap().is_none(), "cooldown");
         assert!(db.nudge_add("injury:5", "injury", a, "knee", "2027-01-13", 7).await.unwrap().is_some(), "other trigger");
     }
+
+    #[tokio::test]
+    async fn old_text_plans_survive_the_extension() {
+        let dir = std::env::temp_dir().join(format!("gc-plan-old-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("t.db");
+        {
+            let c = rusqlite::Connection::open(&path).unwrap();
+            c.execute_batch("CREATE TABLE plan (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, weeks INTEGER NOT NULL, markdown TEXT NOT NULL, created TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))); INSERT INTO plan (title, weeks, markdown) VALUES ('Old plan', 6, '# week 1');").unwrap();
+        }
+        let mut cfg = Config::test_default();
+        cfg.db_path = path.clone();
+        let db = Db::connect(&cfg).await.unwrap();
+        db.save_plan("Newer text plan", 4, "x").await.unwrap();
+        let old = db.plans(10).await.unwrap();
+        assert_eq!(old.len(), 2);
+        assert!(db.plan_drafts().await.unwrap().is_empty() && db.plan_active().await.unwrap().is_none(), "old plans are neither drafts nor active");
+        let d = db.plan_create("D", None, "2027-01-04", "2027-02-28", "sum", None, None, vec![]).await.unwrap();
+        assert_eq!(db.plan_get(d).await.unwrap().unwrap()["weeks"], 8);
+        assert_eq!(db.plans(10).await.unwrap().len(), 2, "dated plans are not listed as text plans");
+        drop(db);
+        Db::connect(&cfg).await.unwrap(); // running the migration again changes nothing
+    }
 }
+

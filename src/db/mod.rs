@@ -102,6 +102,7 @@ impl Db {
             c.execute_batch(include_str!("../../migrations/006_session_organise.sql"))?;
             c.execute_batch(include_str!("../../migrations/007_login.sql"))?;
             c.execute_batch(include_str!("../../migrations/008_training_plan.sql"))?;
+            plan::extend_plan(&c)?;
             lock_down(&path);
             Ok(Self { conn: Arc::new(Mutex::new(c)) })
         })
@@ -285,7 +286,7 @@ impl Db {
     }
 
     pub async fn plans(&self, n: i64) -> Result<Vec<Value>> {
-        self.run(move |c| rows(c, "SELECT id, title, weeks, markdown, created FROM plan ORDER BY id DESC LIMIT ?1", params![n])).await
+        self.run(move |c| rows(c, "SELECT id, title, weeks, markdown, created FROM plan WHERE status = 'text' ORDER BY id DESC LIMIT ?1", params![n])).await
     }
 
     pub async fn save_plan(&self, title: &str, weeks: i64, markdown: &str) -> Result<()> {

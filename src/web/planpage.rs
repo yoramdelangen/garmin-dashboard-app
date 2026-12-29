@@ -128,7 +128,7 @@ async fn body(st: &Shared, summary: &str) -> anyhow::Result<Markup> {
                     span.pill.warn { @if adj { "Proposed change · your plan stays as it is until you approve" } @else { "Draft · nothing changes until you activate" } }
                     p style="margin:.5rem 0 .2rem;font-weight:600" { (s(d, "title")) }
                     p.muted style="margin:0" { (s(d, "start_date")) " → " (s(d, "end_date")) " · " (ss.len()) " sessions" }
-                    @if !s(d, "summary").is_empty() { p style="margin:.4rem 0 0" { (s(d, "summary")) } }
+                    @if !s(d, "markdown").is_empty() { p style="margin:.4rem 0 0" { (s(d, "markdown")) } }
                     @if adj {
                         details open { summary { "Before (" (before.len()) " sessions)" } (week_cards(before)) }
                         details open { summary { "After (" (ss.len()) " sessions)" } (week_cards(ss)) }
