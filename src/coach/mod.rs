@@ -8,8 +8,9 @@ use anyhow::{bail, Result};
 use serde_json::{json, Value};
 
 mod edit;
+mod trainplan;
 
-const MAX_STEPS: usize = 6;
+const MAX_STEPS: usize = 8;
 
 pub fn tools() -> Vec<ToolDef> {
     vec![
@@ -114,6 +115,36 @@ pub fn tools() -> Vec<ToolDef> {
             schema: json!({"type":"object","properties":{"slot_id":{"type":"integer"}},"required":["slot_id"]}),
         },
         ToolDef {
+            name: "create_training_plan",
+            description: "Save a DATED multi-week plan (8-12 weeks, every session on a real date) as a DRAFT in ONE call: the whole plan at once. It changes nothing until the athlete activates it. Rules enforced: <=10% weekly volume increase, no hard days back to back, a lighter week at least every 4th week, taper before the goal, no sessions on blocked days, ends on or before the goal date. If it returns problems, fix them and send the whole plan again. aim_id (from get_aims) links it to a goal. Only when the athlete asked for a plan.",
+            schema: json!({"type":"object","properties":{"title":{"type":"string"},"aim_id":{"type":"integer"},"start_date":{"type":"string"},"end_date":{"type":"string"},"summary":{"type":"string"},"sessions":{"type":"array","maxItems":100,"items":{"type":"object","properties":{"date":{"type":"string","description":"YYYY-MM-DD"},"name":{"type":"string"},"kind":{"type":"string","enum":["running","exercise","mobility"]},"intensity":{"type":"string","enum":["easy","moderate","hard"]},"minutes":{"type":"integer"},"distance_km":{"type":"number"},"details":{"type":"string"}},"required":["date","name"]}}},"required":["title","start_date","end_date","sessions"]}),
+        },
+        ToolDef {
+            name: "get_training_plan",
+            description: "Read the active dated plan (or a specific plan_id, or the latest draft) with its sessions and their status.",
+            schema: json!({"type":"object","properties":{"plan_id":{"type":"integer"}}}),
+        },
+        ToolDef {
+            name: "activate_training_plan",
+            description: "Activate a draft plan (or an adjustment proposal). It then replaces the weekly schedule on the dates it covers. ONLY when the athlete told you to activate it or approved it in this chat.",
+            schema: json!({"type":"object","properties":{"plan_id":{"type":"integer"}},"required":["plan_id"]}),
+        },
+        ToolDef {
+            name: "adjust_training_plan",
+            description: "Propose new sessions from from_date to the end of the ACTIVE plan (full replacement list for that period) as a proposal. The active plan stays unchanged until the athlete approves the before/after on the Plan page. Use after the athlete asked for a change or agreed to your recommendation.",
+            schema: json!({"type":"object","properties":{"plan_id":{"type":"integer"},"from_date":{"type":"string"},"reason":{"type":"string"},"sessions":{"type":"array","maxItems":100,"items":{"type":"object","properties":{"date":{"type":"string","description":"YYYY-MM-DD"},"name":{"type":"string"},"kind":{"type":"string","enum":["running","exercise","mobility"]},"intensity":{"type":"string","enum":["easy","moderate","hard"]},"minutes":{"type":"integer"},"distance_km":{"type":"number"},"details":{"type":"string"}},"required":["date","name"]}}},"required":["plan_id","sessions"]}),
+        },
+        ToolDef {
+            name: "recommend_replan",
+            description: "Proactively suggest adjusting the active plan (e.g. after a run of bad nights, low readiness, an injury, missed sessions). It only shows the athlete a suggestion with your reason; nothing changes. Never more than once per situation.",
+            schema: json!({"type":"object","properties":{"reason":{"type":"string","description":"short, with the numbers"}},"required":["reason"]}),
+        },
+        ToolDef {
+            name: "cancel_training_plan",
+            description: "Cancel the active plan or discard a draft. Only when the athlete asks.",
+            schema: json!({"type":"object","properties":{"plan_id":{"type":"integer"}},"required":["plan_id"]}),
+        },
+        ToolDef {
             name: "remember",
             description: "Store a durable fact about the user (preference, injury, constraint, decision, insight) in long-term memory.",
             schema: json!({"type":"object","properties":{"kind":{"type":"string","enum":["preference","injury","constraint","decision","insight"]},"content":{"type":"string"}},"required":["kind","content"]}),
@@ -137,8 +168,7 @@ pub async fn system_prompt(st: &AppState) -> String {
          Today is {today}. Be concise, specific and motivating; cite numbers from the data. \
          ALWAYS fetch data with tools before making claims about the athlete's state; never invent metrics. \
          When you learn a durable fact (injury, preference, schedule constraint, a decision), call `remember`. \
-         When asked for a plan, build it from recent load and recovery, keep progression sane (<=10% weekly volume increase, \
-         easy/hard alternation, deload every 3-4 weeks) and save it with `save_plan`. \
+         When asked for a training plan, build it from recent load and recovery and the athlete's goal (`get_aims`, `get_events`, `get_schedule`): an 8-12 week DATED plan with every session on a real date, saved in ONE call with `create_training_plan` (it is a draft; tell the athlete to review and activate it on the Plan page, or activate it with `activate_training_plan` when they tell you to). Progression: <=10% weekly volume increase, easy/hard alternation, a lighter week every 3-4 weeks, a taper before a race. If the tool returns problems, fix and resend the whole plan. An active plan replaces the weekly schedule on its dates. To change a running plan use `adjust_training_plan` (a proposal the athlete approves). When data shows a reason (a streak of bad nights, low readiness, injury, missed sessions) you may proactively call `recommend_replan`, but NEVER change the plan yourself without agreement. \
          You are not a doctor: for pain, dizziness or illness advise rest and professional care. \
          To change TODAY's workout call `recommend_change`: it only proposes, and you tell the user it waits for their approval. \
          You CAN add goals (`add_goal`, `finish_goal`) and put workouts on the weekly schedule (`add_to_schedule`, `remove_from_schedule`), but only when the athlete asked for it or agreed to your proposal in this chat. \
@@ -407,6 +437,12 @@ async fn run_tool(st: &AppState, name: &str, a: &Value) -> Result<Value> {
         "finish_goal" => edit::finish_goal(st, a).await?,
         "add_to_schedule" => edit::add_to_schedule(st, a).await?,
         "remove_from_schedule" => edit::remove_from_schedule(st, a).await?,
+        "create_training_plan" => trainplan::create(st, a).await?,
+        "get_training_plan" => trainplan::get(st, a).await?,
+        "activate_training_plan" => trainplan::activate(st, a).await?,
+        "adjust_training_plan" => trainplan::adjust(st, a).await?,
+        "recommend_replan" => trainplan::recommend_replan(st, a).await?,
+        "cancel_training_plan" => trainplan::cancel(st, a).await?,
         other => bail!("unknown tool {other}"),
     })
 }
