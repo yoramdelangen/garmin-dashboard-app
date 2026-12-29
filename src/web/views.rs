@@ -62,7 +62,7 @@ pub(crate) fn layout(title: &str, active: &str, body: Markup) -> Markup {
             (head(title))
             body {
                 div.safetop aria-hidden="true" {}
-                main { (body) a.pagever href="/settings#appver" title=(format!("{} · {}", crate::version::long(), super::pages2::build_id())) { (crate::version::line()) } }
+                main { (body) @if active == "more" { a.pagever href="/settings#appver" title=(format!("{} · {}", crate::version::long(), super::pages2::build_id())) { (crate::version::line()) } } }
                 nav.tabs {
                     a.brand href="/" { span.logo { svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" { path d="M3 12h4l3-8 4 16 3-8h4" {} } } span.bt { "Coach" } }
                     @for (href, label, key) in nav {
