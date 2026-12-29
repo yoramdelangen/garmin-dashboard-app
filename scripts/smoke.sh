@@ -45,6 +45,7 @@ tr -d "\r" < "$DIR/h" | grep -qi "^location: /$" && echo "ok   open redirect blo
 check "wrong Garmin key is refused, nothing stored" 200 "$(code $A -X POST $B/setup/garmin -d 'key=not-a-real-key-123456')"
 grep -q "Garmin rejected\|valid key" "$DIR/out.html" && echo "ok   bad key message" || { echo "FAIL bad key message"; fail=1; }
 check "sample data" 200 "$(code $A -X POST $B/setup/demo)"
+curl -s $A $B/settings | grep -q 'id="updcheck"' && echo "ok   Settings has the update check button" || { echo "FAIL update button"; fail=1; }
 curl -s $A $B/sw.js | head -1 | grep -qE '^const BUILD = "[0-9.]+-[0-9a-f]{8}";$' && echo "ok   service worker carries a build id" || { echo "FAIL sw build id"; fail=1; }
 curl -s $A $B/sw.js | grep -q "skipWaiting" && curl -s $A $B/sw.js | grep -q '"skip"' && echo "ok   update waits for the Refresh button" || { echo "FAIL sw skip"; fail=1; }
 check "sign-in-another-device page" 200 "$(code -b $J -X POST $B/login/device)"

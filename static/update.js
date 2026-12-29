@@ -1,7 +1,7 @@
 // Installed app (PWA): when the server has a newer version, offer a "Refresh" button.
 // The server puts a build id in /sw.js, so a new release or edit makes the browser fetch a new service worker.
 (() => {
-  if (!("serviceWorker" in navigator)) return;
+  if (!("serviceWorker" in navigator)) { const b = document.getElementById("updcheck"); if (b) { b.addEventListener("click", () => location.reload()); const e = document.getElementById("updstate"); if (e) e.textContent = "This browser cannot install updates in the background. The button reloads the page."; } return; }
   let reloading = false;
   const bar = (reg) => {
     if (document.getElementById("updatebar")) return;
@@ -22,7 +22,27 @@
     });
   };
   navigator.serviceWorker.addEventListener("controllerchange", () => { if (reloading) return; reloading = true; location.reload(); });
+  // Settings button: ask the server now and say what we found.
+  const btn = document.getElementById("updcheck"), say = (t) => { const e = document.getElementById("updstate"); if (e) e.textContent = t; };
+  let found = null;
+  const manual = async (reg) => {
+    say("Checking…"); btn.disabled = true;
+    try {
+      await reg.update();
+      if (reg.installing) await new Promise((ok) => { const w = reg.installing; const t = setTimeout(ok, 10000); w.addEventListener("statechange", () => { if (w.state === "installed" || w.state === "redundant") { clearTimeout(t); ok(); } }); });
+      if (reg.waiting && navigator.serviceWorker.controller) { bar(reg); say("A new version is ready. Tap Refresh at the top of the screen."); }
+      else say("You have the latest version.");
+    } catch (_) { say("Could not check. Are you online and signed in?"); }
+    btn.disabled = false;
+  };
+  if (btn) {
+    found = () => {};
+    const note = document.getElementById("updstate");
+    btn.addEventListener("click", () => { if (window.__coachReg) manual(window.__coachReg); else say("Updates are not supported in this browser. Reload the page instead."); });
+    if (!("serviceWorker" in navigator) && note) note.textContent = "Updates are not supported in this browser.";
+  }
   navigator.serviceWorker.register("/sw.js").then((reg) => {
+    window.__coachReg = reg;
     watch(reg);
     const check = () => reg.update().catch(() => {});
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") check(); });
