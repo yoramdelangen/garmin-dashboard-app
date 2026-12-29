@@ -64,6 +64,17 @@ pub(super) async fn sess_list(st: &Shared, active: Option<i64>, tag: Option<i64>
                         svg viewBox="0 0 24 24" fill=(if on { "currentColor" } else { "none" }) stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" { (maud::PreEscaped(PIN)) }
                     }
                 }
+                details.rowmenu {
+                    summary.pinbtn aria-label="More for this chat" title="More" { svg viewBox="0 0 24 24" fill="currentColor" { circle cx="5" cy="12" r="1.8" {} circle cx="12" cy="12" r="1.8" {} circle cx="19" cy="12" r="1.8" {} } }
+                    div.menu role="menu" {
+                        a role="menuitem" href=(format!("/session/{id}")) { "Open" }
+                        form method="post" action=(format!("/session/{id}/pin")) { input type="hidden" name="next" value=(next); button role="menuitem" { @if on { "Unpin" } @else { "Pin to the top" } } }
+                        form method="post" action=(format!("/session/{id}/delete")) data-confirm="Delete this chat and its messages? This cannot be undone." {
+                            input type="hidden" name="next" value=(next);
+                            button.danger role="menuitem" { "Delete chat" }
+                        }
+                    }
+                }
             }
         }
     };
@@ -131,6 +142,14 @@ pub async fn session_pin(State(st): State<Shared>, Path(id): Path<i64>, Form(f):
         st.db.session_pin(id, !now).await?;
     }
     Ok(Redirect::to(&safe_next(f.next.as_deref())))
+}
+
+pub async fn session_delete(State(st): State<Shared>, Path(id): Path<i64>, Form(f): Form<PinForm>) -> Res<Redirect> {
+    st.db.session_delete(id).await?;
+    st.chats.forget(id);
+    let n = safe_next(f.next.as_deref());
+    // leaving the page of the chat that was just deleted: go to the list instead
+    Ok(Redirect::to(if n == format!("/session/{id}") || n.starts_with(&format!("/session/{id}?")) { "/sessions" } else { &n }))
 }
 
 #[derive(Deserialize)]

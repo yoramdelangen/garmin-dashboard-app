@@ -77,6 +77,16 @@ fn zone_table(zones: &[(i64, i64)], mark: Option<i64>) -> Markup {
     }
 }
 
+/// A message box that grows while you type. Sending opens the chat with your message already in it.
+fn ask_box(action: &str, placeholder: &str) -> Markup {
+    html! {
+        form.askbox method="post" action=(action) {
+            textarea.chatinput name="q" rows="1" required maxlength="2000" placeholder=(placeholder) enterkeyhint="send" aria-label="Question for the coach" autocomplete="off" {}
+            button.btn aria-label="Send" { "Ask" }
+        }
+    }
+}
+
 fn day_chips(selected: &[u32]) -> Markup {
     html! {
         div.chips role="group" aria-label="Training days" {
@@ -177,6 +187,7 @@ async fn body(st: &Shared, summary: &str) -> anyhow::Result<Markup> {
                     div.row { div.grow { b { (s(p, "title")) } br; span.muted { (s(p, "start_date")) " → " (s(p, "end_date")) } } (pill("Active", "")) }
                     p.muted style="margin:.4rem 0" { (done) " of " (due) " sessions done so far · replaces your weekly schedule on these dates" }
                     (calendar(&active_sessions, t, 4, &pdays))
+                    (ask_box("/plans/ask", "Ask the coach about your plan…"))
                     details.fold { summary { "Training days" span.muted { " · " @if pdays.is_empty() { "any day" } @else { (plan::day_list(&pdays)) } } }
                         form method="post" action="/plans/days" { (day_chips(&pdays)) button.btn.ghost style="margin-top:8px" { "Save days" } }
                         p.muted { "New plans and changes only use these days." }
@@ -189,7 +200,6 @@ async fn body(st: &Shared, summary: &str) -> anyhow::Result<Markup> {
                         }
                     }
                     div.row style="margin-top:10px" {
-                        form method="post" action="/plans/chat" { button.btn { "Ask the coach" } }
                         form method="post" action=(format!("/plans/{}/cancel", p["id"])) { button.btn.ghost { "Stop this plan" } }
                     }
                     details.fold { summary { "Heart-rate zones" } (zone_table(&zones, None)) }
@@ -352,27 +362,48 @@ pub async fn session(State(st): State<Shared>, Path(id): Path<i64>) -> Res<Marku
             @if !s(&x, "structure").is_empty() { h2 { "Structure" } p { (s(&x, "structure")) } }
             @if !s(&x, "details").is_empty() { h2 { "Notes" } p { (s(&x, "details")) } }
             p.muted { "From " (s(&x, "plan_title")) }
-            div.row { form method="post" action=(format!("/training/session/{id}/chat")) { button.btn { "Ask the coach" } } a.btn.ghost href="/training" { "Back to plan" } }
+            (ask_box(&format!("/training/session/{id}/ask"), "Ask the coach about this session…"))
+            div.row { a.btn.ghost href="/training" { "Back to plan" } }
         }
         @if z.is_some() { div.card { b { "Your heart-rate zones" } (zone_table(&zones, z)) } }
     }))
 }
 
-/// Opens (or continues) the chat about the whole plan.
-pub async fn chat_plan(State(st): State<Shared>) -> Res<Redirect> {
-    let id = match st.db.session_by_focus("plan").await? {
+#[derive(Deserialize)]
+pub struct AskForm {
+    #[serde(default)]
+    q: String,
+}
+async fn plan_chat_id(st: &Shared) -> anyhow::Result<i64> {
+    Ok(match st.db.session_by_focus("plan").await? {
         Some(id) => id,
         None => st.db.session_new_focus("Questions about my plan", "plan").await?,
-    };
+    })
+}
+/// Opens (or continues) the chat about the whole plan.
+pub async fn chat_plan(State(st): State<Shared>) -> Res<Redirect> {
+    Ok(Redirect::to(&format!("/session/{}", plan_chat_id(&st).await?)))
+}
+/// Asks a question about the plan: the message goes into the plan chat and you land there while the coach answers.
+pub async fn ask_plan(State(st): State<Shared>, Form(f): Form<AskForm>) -> Res<Redirect> {
+    let id = plan_chat_id(&st).await?;
+    super::pages2::start_answer(&st, id, &f.q).await?;
     Ok(Redirect::to(&format!("/session/{id}")))
+}
+async fn session_chat_id(st: &Shared, sid: i64) -> anyhow::Result<Option<i64>> {
+    let Some(x) = st.db.planned_one(sid).await? else { return Ok(None) };
+    let focus = format!("ps:{sid}");
+    Ok(Some(match st.db.session_by_focus(&focus).await? {
+        Some(id) => id,
+        None => st.db.session_new_focus(&format!("{} · {}", s(&x, "name"), pdate(&x, "date").map(short).unwrap_or_default()), &focus).await?,
+    }))
 }
 /// Opens (or continues) the chat about one planned session.
 pub async fn chat_session(State(st): State<Shared>, Path(sid): Path<i64>) -> Res<Redirect> {
-    let Some(x) = st.db.planned_one(sid).await? else { return Ok(Redirect::to("/training")) };
-    let focus = format!("ps:{sid}");
-    let id = match st.db.session_by_focus(&focus).await? {
-        Some(id) => id,
-        None => st.db.session_new_focus(&format!("{} · {}", s(&x, "name"), pdate(&x, "date").map(short).unwrap_or_default()), &focus).await?,
-    };
+    Ok(Redirect::to(&match session_chat_id(&st, sid).await? { Some(id) => format!("/session/{id}"), None => "/training".into() }))
+}
+pub async fn ask_session(State(st): State<Shared>, Path(sid): Path<i64>, Form(f): Form<AskForm>) -> Res<Redirect> {
+    let Some(id) = session_chat_id(&st, sid).await? else { return Ok(Redirect::to("/training")) };
+    super::pages2::start_answer(&st, id, &f.q).await?;
     Ok(Redirect::to(&format!("/session/{id}")))
 }

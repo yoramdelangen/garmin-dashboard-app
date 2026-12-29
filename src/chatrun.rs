@@ -16,6 +16,13 @@ impl Hub {
     }
 }
 
+impl Hub {
+    /// Drops the slot of a deleted chat.
+    pub fn forget(&self, session: i64) {
+        self.0.lock().unwrap().remove(&session);
+    }
+}
+
 pub struct Slot {
     status: Mutex<Option<String>>,
     tx: watch::Sender<u64>,

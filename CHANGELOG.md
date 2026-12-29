@@ -9,7 +9,8 @@ Rules: add a line under `## Unreleased` for every change you would notice as a u
 ### Added
 - Training plans now work in heart-rate zones and tempos: every run has a zone (Z1-Z5 with your bpm range), a target pace and, for quality sessions, a structure such as warm-up, 4x4 min Z4, cool-down. The coach is told your zones and must follow them.
 - Tap a session in the plan calendar (or in Coming up) to see its details: duration, distance, zone and bpm, tempo, structure, and your zone table.
-- "Ask the coach" on the Training page and on every session opens a chat that already knows your plan, with quick starter questions.
+- Ask the coach straight from the Training page and from every session: type in the box (it grows with your text), send, and you land in a chat that already knows your plan, with your question in it and the answer coming in. Empty chats about the plan show quick starter questions.
+- Chats can be deleted: tap the "..." on a chat in the Chats list, or right-click / long-press the chat. You are asked to confirm first.
 - A sign-in page with your password, replacing the browser's pop-up login. You stay signed in on a device for a while after you last open the app.
 - Passkeys: sign in with your phone's or computer's fingerprint, face or screen lock (needs an https address). Add and remove them in Settings > Sign-in.
 - Two-step verification with an authenticator app, plus recovery codes in case you lose the app.

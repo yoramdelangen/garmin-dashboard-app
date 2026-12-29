@@ -35,6 +35,7 @@ fn head(title: &str) -> Markup {
                     script type="module" src="/static/datastar.js" {}
                     script src="/static/busy.js" defer {}
                     script src="/static/chat.js" defer {}
+                    script src="/static/menu.js" defer {}
                     script src="/static/ask.js" defer {}
                     title { (title) " · Coach" }
         }

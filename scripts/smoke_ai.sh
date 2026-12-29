@@ -64,6 +64,10 @@ curl -s -D - -o /dev/null $A -X POST $B/session/$CH/pin -d 'next=//evil.example'
 check "rename" 303 "$(code $A -X POST $B/session/$CH/rename -d 'title=Spring+marathon')"
 curl -s $A $B/session/$CH | grep -q 'class="titleform"' && echo "ok   title has an inline rename form" || { echo "FAIL inline rename form"; fail=1; }
 curl -s $A "$B/sessions?tag=1" | grep -q "Spring marathon" && echo "ok   tag filter finds the chat" || { echo "FAIL tag filter"; fail=1; }
+DEL=$(curl -s -D - -o /dev/null $A -X POST $B/session/start -d 'title=Throwaway' | grep -i '^location' | grep -oE '[0-9]+' | head -1)
+check "delete a chat" 303 "$(code $A -X POST $B/session/$DEL/delete -d "next=/session/$DEL")"
+curl -s $A $B/session/$DEL > "$DIR/out.html"; has "deleted chat is gone" "Not found"
+curl -s $A $B/sessions | grep -q "Throwaway" && { echo "FAIL deleted chat still listed"; fail=1; } || echo "ok   deleted chat not listed"
 # sessions: the automatic summaries session is stored but hidden
 curl -s $A $B/sessions > "$DIR/out.html"; grep -q "Summaries" "$DIR/out.html" && { echo "FAIL background session listed"; fail=1; } || echo "ok   background session hidden"
 curl -s $A "$B/sessions?bg=1" > "$DIR/out.html"; has "background session shown on request" "Summaries"
@@ -85,6 +89,10 @@ has "calendar shows the zone" 'class="zt"'
 has "ask-about-plan button" "Ask the coach"
 curl -s $A $B/training/session/1 > "$DIR/out.html"; has "session page shows zone and bpm" "Zone"
 has "session page lists zones" "Your heart-rate zones"
+curl -s $A $B/sessions > "$DIR/out.html"; has "chat list has a ... menu" 'class="rowmenu"'
+has "delete is behind a confirm" 'data-confirm='
+check "ask about the plan opens the chat" 303 "$(code $A -X POST $B/plans/ask -d 'q=Why+these+zones%3F')"
+curl -s $A $B/training > "$DIR/out.html"; has "ask box on the plan" 'class="askbox"'
 check "open plan chat" 303 "$(code $A -X POST $B/plans/chat -d '')"
 check "open session chat" 303 "$(code $A -X POST $B/training/session/1/chat -d '')"
 check "plan chat reused" 303 "$(code $A -X POST $B/plans/chat -d '')"

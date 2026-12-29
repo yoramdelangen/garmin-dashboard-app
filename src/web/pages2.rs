@@ -616,13 +616,18 @@ pub async fn session(State(st): State<Shared>, Path(id): Path<i64>, Query(q): Qu
 /// Chat send: saves your message, starts the answer in the background and returns at once.
 /// The answer arrives over the session's event stream (`session_events`), also if you leave and come back.
 pub async fn session_send(State(st): State<Shared>, Path(id): Path<i64>, Form(f): Form<Ask>) -> Res<Markup> {
-    let q = f.q.trim().chars().take(2000).collect::<String>();
+    start_answer(&st, id, &f.q).await?;
+    Ok(chat_block(&st, id).await?)
+}
+/// Saves the question in the chat and starts the coach's answer in the background (no-op when empty, unknown chat, no AI, or the coach is still busy).
+pub(super) async fn start_answer(st: &Shared, id: i64, question: &str) -> anyhow::Result<()> {
+    let q = question.trim().chars().take(2000).collect::<String>();
     if !q.is_empty() && st.db.session_get(id).await?.is_some() {
         let slot = st.chats.slot(id);
         if st.llm().is_some() && slot.start("Thinking…") {
             let first = st.db.session_msgs(id, 1).await?.is_empty();
             if first && st.db.session_get(id).await?.is_some_and(|x| s(&x, "title") == "New chat") { st.db.session_rename(id, &clean(&q, 50)).await?; }
-            if let Err(e) = st.db.session_log(id, "user", &q).await { slot.finish(); return Err(e.into()); }
+            if let Err(e) = st.db.session_log(id, "user", &q).await { slot.finish(); return Err(e); }
             let st2 = st.clone();
             tokio::spawn(async move {
                 let slot = st2.chats.slot(id);
@@ -633,7 +638,7 @@ pub async fn session_send(State(st): State<Shared>, Path(id): Path<i64>, Form(f)
             });
         }
     }
-    Ok(chat_block(&st, id).await?)
+    Ok(())
 }
 /// Server-Sent Events for one chat: the current message list now, and again whenever it changes
 /// (status of the coach, the finished answer). Datastar applies each event to `#msgs` and reconnects by itself.

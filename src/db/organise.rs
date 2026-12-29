@@ -37,6 +37,18 @@ impl Db {
         })
         .await
     }
+    /// Removes a chat with its messages, pin and tags.
+    pub async fn session_delete(&self, id: i64) -> Result<()> {
+        self.run(move |c| {
+            let tx = c.unchecked_transaction()?;
+            for q in ["DELETE FROM session_msg WHERE session_id = ?1", "DELETE FROM session_pin WHERE session_id = ?1", "DELETE FROM session_tag WHERE session_id = ?1", "DELETE FROM session WHERE id = ?1"] {
+                tx.execute(q, params![id])?;
+            }
+            tx.commit()?;
+            Ok(())
+        })
+        .await
+    }
     pub async fn session_pinned(&self, id: i64) -> Result<bool> {
         self.run(move |c| Ok(!rows(c, "SELECT 1 AS x FROM session_pin WHERE session_id = ?1", params![id])?.is_empty())).await
     }
@@ -123,6 +135,20 @@ mod tests {
         let mut cfg = Config::test_default();
         cfg.db_path = dir.join("t.db");
         Db::connect(&cfg).await.unwrap()
+    }
+    #[tokio::test]
+    async fn deleting_a_chat_removes_its_traces() {
+        let db = tmp().await;
+        let a = db.session_new("A", false).await.unwrap();
+        let b = db.session_new("B", false).await.unwrap();
+        db.session_log(a, "user", "hi").await.unwrap();
+        db.session_pin(a, true).await.unwrap();
+        db.session_log(b, "user", "keep").await.unwrap();
+        db.session_delete(a).await.unwrap();
+        assert!(db.session_get(a).await.unwrap().is_none());
+        assert!(db.session_msgs(a, 10).await.unwrap().is_empty());
+        assert!(!db.session_pinned(a).await.unwrap());
+        assert_eq!(db.session_msgs(b, 10).await.unwrap().len(), 1, "other chats stay");
     }
     #[tokio::test]
     async fn pins_tags_and_context() {

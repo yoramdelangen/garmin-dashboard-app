@@ -427,3 +427,18 @@ table.zonetab th,table.zonetab td{padding:7px 6px;text-align:left;border-top:1px
 table.zonetab td.r{text-align:right}
 table.zonetab tr.on{background:color-mix(in srgb,var(--acc) 18%,transparent);font-weight:600}
 .starters{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px}
+
+/* "..." menu on a chat row, and the ask-the-coach box */
+.srow{position:relative}
+details.rowmenu{flex:none}
+details.rowmenu summary{list-style:none;cursor:pointer}details.rowmenu summary::-webkit-details-marker{display:none}
+details.rowmenu summary svg{width:20px;height:20px}
+details.rowmenu[open] summary{color:var(--acc)}
+details.rowmenu .menu{position:absolute;right:6px;top:calc(100% - 4px);z-index:20;min-width:190px;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.28);padding:6px;display:flex;flex-direction:column}
+details.rowmenu .menu form{margin:0}
+details.rowmenu .menu a,details.rowmenu .menu button{display:flex;align-items:center;width:100%;min-height:44px;padding:0 12px;border:0;background:transparent;color:var(--fg);font:inherit;text-align:left;border-radius:10px;text-decoration:none;cursor:pointer}
+details.rowmenu .menu a:hover,details.rowmenu .menu button:hover{background:var(--tint,rgba(128,128,128,.12))}
+details.rowmenu .menu .danger{color:#D95C5C}
+.askbox{display:flex;gap:8px;align-items:flex-end;margin:10px 0 0}
+.askbox textarea{flex:1;resize:none;line-height:1.4;min-height:48px;max-height:calc(6 * 1.4em + 26px);padding:12px 14px;overflow-y:auto;scrollbar-width:thin}
+.askbox .btn{align-self:flex-end}
