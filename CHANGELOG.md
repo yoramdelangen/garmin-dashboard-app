@@ -40,6 +40,9 @@ Rules: add a line under `## Unreleased` for every change you would notice as a u
 - Buttons stacked in a card now have spacing between them.
 - After updating you have to sign in once with your password, because the old browser login no longer applies.
 
+### Fixed
+- Laps and splits were never synced: Garmin does not offer them as plain data to personal keys, only inside each activity's file. The sync now reads the laps from that file (warm-up, intervals, recoveries, cool-down, with distance, time, heart rate, cadence and climb). Runs without laps are asked for again after a day, not on every sync. You need to rebuild and sync once; up to 25 runs are filled in per sync, newest first.
+
 ## 0.0.4 - 2026-12-28
 
 ### Added

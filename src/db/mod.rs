@@ -103,6 +103,7 @@ impl Db {
             c.execute_batch(include_str!("../../migrations/007_login.sql"))?;
             c.execute_batch(include_str!("../../migrations/008_training_plan.sql"))?;
             c.execute_batch(include_str!("../../migrations/009_chat_images.sql"))?;
+            c.execute_batch(include_str!("../../migrations/010_laps.sql"))?;
             plan::extend_plan(&c)?;
             lock_down(&path);
             Ok(Self { conn: Arc::new(Mutex::new(c)) })
@@ -228,9 +229,22 @@ impl Db {
     }
 
     /// Newest runs that have no laps stored yet (so each is fetched from Garmin only once).
+    /// Notes that the laps of a run were asked for (`note` empty = fine; else why not).
+    pub async fn split_check_put(&self, id: i64, laps: i64, note: &str) -> Result<()> {
+        let note = note.to_string();
+        self.run(move |c| {
+            c.execute("INSERT OR REPLACE INTO split_check (garmin_id, checked_at, laps, note) VALUES (?1, datetime('now'), ?2, ?3)", params![id, laps, note])?;
+            Ok(())
+        })
+        .await
+    }
+    /// Why a run has no laps (None = never asked, or nothing to report).
+    pub async fn split_note(&self, id: i64) -> Result<Option<String>> {
+        self.run(move |c| Ok(c.query_row("SELECT note FROM split_check WHERE garmin_id = ?1", params![id], |r| r.get::<_, String>(0)).ok().filter(|n| !n.is_empty()))).await
+    }
     pub async fn runs_missing_splits(&self, limit: i64) -> Result<Vec<i64>> {
         self.run(move |c| {
-            let mut st = c.prepare("SELECT garmin_id FROM activity WHERE type LIKE '%run%' AND garmin_id NOT IN (SELECT garmin_id FROM split) ORDER BY start DESC LIMIT ?1")?;
+            let mut st = c.prepare("SELECT garmin_id FROM activity WHERE type LIKE '%run%' AND garmin_id NOT IN (SELECT garmin_id FROM split) AND garmin_id NOT IN (SELECT garmin_id FROM split_check WHERE checked_at > datetime('now', '-1 day')) ORDER BY start DESC LIMIT ?1")?;
             let ids = st.query_map(params![limit], |r| r.get::<_, i64>(0))?.collect::<std::result::Result<Vec<_>, _>>()?;
             Ok(ids)
         })

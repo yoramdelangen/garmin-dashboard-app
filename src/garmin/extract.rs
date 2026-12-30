@@ -76,41 +76,11 @@ pub fn run_doc(id: i64, a: &Value) -> Value {
     })
 }
 
-/// Laps from an activity "splits" response. Tolerant: accepts `lapDTOs` or `splits`
-/// (top level or nested) and a bare array.
-pub fn laps(v: &Value) -> Vec<Value> {
-    let arr = ["lapDTOs", "splits", "laps"]
-        .iter()
-        .find_map(|k| v.get(*k).and_then(|x| x.as_array()))
-        .or_else(|| v.as_array());
-    let Some(arr) = arr else { return vec![] };
-    arr.iter()
-        .filter_map(|l| {
-            let g = |k: &str| l.get(k).and_then(|x| x.as_f64());
-            let dist = g("distance")?;
-            let dur = g("duration").or_else(|| g("elapsedDuration"))?;
-            Some(serde_json::json!({
-                "kind": l.get("intensityType").and_then(|x| x.as_str()).map(|s| s.to_lowercase()).unwrap_or_else(|| "lap".into()),
-                "distance_m": dist, "duration_s": dur,
-                "avg_hr": g("averageHR"), "max_hr": g("maxHR"),
-                "cadence": g("averageRunCadence").or_else(|| g("averageRunningCadenceInStepsPerMinute")),
-                "elev_gain": g("elevationGain"),
-            }))
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
     #[test]
-    fn laps_parse_and_skip_junk() {
-        let v = json!({"lapDTOs":[{"distance":800.0,"duration":200.0,"averageHR":170.0,"intensityType":"INTERVAL"},{"foo":1},{"distance":400.0,"duration":150.0,"intensityType":"RECOVERY"}]});
-        let l = laps(&v);
-        assert_eq!(l.len(), 2);
-        assert_eq!(l[0]["kind"], "interval");
-        assert_eq!(laps(&json!({"x": 1})).len(), 0);
+    fn run_types() {
         assert!(is_run(Some("trail_running")) && !is_run(Some("cycling")) && !is_run(None));
     }
 }

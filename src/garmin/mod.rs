@@ -1,6 +1,7 @@
 //! Garmin Connect *Personal API* client (read-only, official).
 //! Flow: POST api key -> 24h bearer token (plain text) -> GET on personal.connectapi.garmin.com.
 pub mod extract;
+pub mod fit;
 pub mod sync;
 
 use crate::config::Config;
@@ -90,6 +91,25 @@ impl Garmin {
                 bail!("garmin GET {path} -> {}", resp.status());
             }
             return Ok(resp.json().await.unwrap_or(Value::Null));
+        }
+        bail!("garmin GET {path}: unauthorized")
+    }
+
+    /// Like `get`, but returns the raw body (used for the activity FIT download). Capped at 30 MB.
+    pub async fn get_bytes(&self, path: &str) -> Result<Vec<u8>> {
+        for attempt in 0..2 {
+            let token = self.token(attempt == 1).await?;
+            let resp = self.http.get(format!("{}{}", self.base, path)).bearer_auth(token).send().await?;
+            if resp.status() == reqwest::StatusCode::UNAUTHORIZED && attempt == 0 {
+                continue;
+            }
+            if !resp.status().is_success() {
+                bail!("garmin GET {path} -> {}", resp.status());
+            }
+            if resp.content_length().unwrap_or(0) > 30 * 1024 * 1024 {
+                bail!("garmin GET {path}: file too large");
+            }
+            return Ok(resp.bytes().await?.to_vec());
         }
         bail!("garmin GET {path}: unauthorized")
     }

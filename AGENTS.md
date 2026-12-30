@@ -97,6 +97,11 @@ Planned work is tracked in `ROADMAP.md` (keep it updated). Older notes:
 - Density: on >=768px the root font size is 14px (rem scales everything), cards/chat/markdown tables are tighter. Phone sizes unchanged.
 - Goals (`aim`, old `goal`) are global and independent of plans: a plan may link to one (`aim_id`, deadline) but never owns or replaces goals. Do not merge them into the Training tab.
 
+## Laps and splits (FIT file, 2026-12-30)
+- The Personal API has NO JSON laps endpoint (the Connect web path `/activity-service/activity/{id}/splits` answers 404; `splitSummaries` in the activity JSON is only an aggregate per split type). Laps are read from the activity's FIT file: `Garmin::get_bytes("/download-service/files/activity/{id}")` -> `garmin::fit::unwrap_download` (ZIP or bare FIT; `miniz_oxide`, 20 MB cap) -> `garmin::fit::laps` (own minimal decoder, only global message 19 `lap`; compressed-timestamp headers, developer fields and both byte orders handled; a damaged file still gives the laps read before the damage). Running cadence is stored x2 (steps/min). `kind` from lap `intensity`: active, rest, warmup, cooldown, recovery, interval, else lap.
+- `sync::sync_run_detail`: up to 25 runs per sync, newest first. Every attempt is written to `split_check` (migration 010: `garmin_id, checked_at, laps, note`); a run without laps is asked again after 1 day (`runs_missing_splits`), three failures in a row end the round. The note is shown on the Laps tab / Overview (`db.split_note`), so a refusal is visible, never silent.
+- HONEST LIMITS: the download path comes from third-party docs; the decoder is tested on files built in the unit tests and on files from the independent python `fit-tool` encoder (raw and zipped), NOT on a real Garmin download. If the page says "404/403", the path or the key's permissions need a look.
+
 ## Commit messages (mandatory)
 Conventional Commits (https://www.conventionalcommits.org/) are the owner's decision for this repository, the style already used in this repository's history:
 - Subject: `type(scope): summary`. Types: `feat`, `fix`, `refactor`, `docs`, `test`, `chore`, `ci`, `perf`. Scope is the area (`plan`, `chat`, `coach`, `auth`, `pwa`, `ui`, `sync`, `release`...) and can be left out for repo-wide changes.

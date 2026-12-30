@@ -590,6 +590,7 @@ dependencies = [
  "hkdf",
  "hmac",
  "maud",
+ "miniz_oxide",
  "p256",
  "pulldown-cmark",
  "qrcode",
