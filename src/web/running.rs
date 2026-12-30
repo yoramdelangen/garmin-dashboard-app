@@ -1,6 +1,6 @@
 //! Running pages: the period overview (/running?days=N). One run is shown on the activity page (/activity/{id}), which reuses the parts below.
 use super::{views::layout, Res};
-use crate::{running as ra, state::Shared};
+use crate::{lapcheck::{self, Hit, PlanView}, running as ra, state::Shared};
 use axum::{extract::{Path, Query, State}, response::Redirect};
 use chrono::{Duration, Local};
 use maud::{html, Markup};
@@ -202,27 +202,100 @@ pub(crate) fn run_intervals(splits: &[Value]) -> Markup {
     }
 }
 
-pub(crate) fn run_laps(splits: &[Value]) -> Markup {
+fn mark(h: Option<Hit>, pace: bool) -> Markup {
+    html! {
+        @match h {
+            Some(Hit::In) => { span.ok title="on target" { " ✓" } }
+            Some(Hit::High) => { span.warn title=(if pace { "slower than planned" } else { "above the planned zone" }) { " ↑" } }
+            Some(Hit::Low) => { span.warn title=(if pace { "faster than planned" } else { "below the planned zone" }) { " ↓" } }
+            None => {}
+        }
+    }
+}
+
+fn plan_target_text(p: &PlanView) -> String {
+    let mut parts = vec![];
+    if let (Some(z), Some((lo, hi))) = (p.zone, p.target.hr) {
+        parts.push(format!("Z{z} {lo:.0}–{hi:.0} bpm"));
+    } else if let Some(z) = p.zone {
+        parts.push(format!("Z{z}"));
+    }
+    if !p.pace_text.is_empty() {
+        parts.push(p.pace_text.clone());
+    }
+    parts.join(" · ")
+}
+
+/// Lap table. With a matched planned session each work lap is marked against its zone and pace.
+pub(crate) fn run_laps(splits: &[Value], plan: Option<&PlanView>, note: Option<&str>) -> Markup {
     let max_speed = splits.iter().filter_map(|s| Some(f(s, "distance_m")? / f(s, "duration_s")?)).fold(0.0, f64::max);
+    let verdicts = plan.map(|p| lapcheck::judge_all(splits, &p.target));
     html! {
         h2 { "Laps & splits" }
-        @if splits.is_empty() { p.muted { "No lap data stored for this run yet (it is fetched on the next sync)." } } @else {
+        @if splits.is_empty() {
+            @if let Some(why) = note {
+                p.muted { "Garmin did not give us the laps for this run: " (why) ". We try again about once a day." }
+            } @else {
+                p.muted { "No lap data stored for this run yet. It is fetched from Garmin on the next sync." }
+            }
+        } @else {
+            @if let Some(p) = plan { @if !plan_target_text(p).is_empty() {
+                p.muted { "Plan: " (plan_target_text(p)) ". " span.ok { "✓" } " on target, ↑ above, ↓ below (for pace: ↑ slower, ↓ faster). Warm-up, recovery and cool-down are not judged." }
+            } }
             div.card { table.laps {
                 thead { tr { th { "#" } th { "Dist" } th { "Time" } th { "Pace" } th { "HR" } } }
                 tbody { @for (k, s) in splits.iter().enumerate() {
                     @let sd = f(s, "distance_m").unwrap_or(0.0);
                     @let st = f(s, "duration_s").unwrap_or(0.0);
                     @let kind = s["kind"].as_str().unwrap_or("lap");
+                    @let v = verdicts.as_ref().and_then(|v| v.get(k)).copied().unwrap_or_default();
                     tr {
-                        td { (k + 1) " " span.muted { (kind) }
+                        td { (k + 1) @if !matches!(kind, "lap" | "active") { " " span.muted { (kind) } }
                             @if max_speed > 0.0 && st > 0.0 { div class=(format!("lapbar {kind}")) style=(format!("width:{:.0}%", (sd / st / max_speed * 100.0).clamp(3.0, 100.0))) {} } }
                         td { (format!("{:.2}", sd / 1000.0)) }
                         td { (ra::fmt_dur(st)) }
-                        td { (ra::fmt_pace(ra::pace(sd, st))) }
-                        td { (n(f(s, "avg_hr"), 0)) }
+                        td { (ra::fmt_pace(ra::pace(sd, st))) (mark(v.pace, true)) }
+                        td { (n(f(s, "avg_hr"), 0)) (mark(v.hr, false)) }
                     }
                 } }
             } }
+        }
+    }
+}
+
+/// Planned versus actual for a run that followed a planned session.
+pub(crate) fn run_plan_card(a: &Value, splits: &[Value], p: &PlanView) -> Markup {
+    let dist = f(a, "distance_m").unwrap_or(0.0);
+    let dur = f(a, "duration_s").unwrap_or(0.0);
+    let verdicts = lapcheck::judge_all(splits, &p.target);
+    let work = splits.iter().filter(|s| lapcheck::is_work(s["kind"].as_str().unwrap_or("lap"), f(s, "duration_s").unwrap_or(0.0))).count();
+    let sum = lapcheck::summarize(&verdicts, work);
+    let avg_hr = f(a, "avg_hr");
+    let hr_hit = avg_hr.zip(p.target.hr).map(|(v, (lo, hi))| if v < lo - 3.0 { Hit::Low } else if v > hi + 3.0 { Hit::High } else { Hit::In });
+    html! {
+        h2 { "Planned vs actual" }
+        div.card {
+            p style="margin:0 0 .4rem" { a href=(format!("/training/session/{}", p.id)) { b { (p.name) } } }
+            table.laps {
+                thead { tr { th {} th { "Planned" } th { "Actual" } } }
+                tbody {
+                    tr { td { "Time" } td { @if let Some(m) = p.minutes { (format!("{m:.0}")) " min" } @else { "–" } } td { (ra::fmt_dur(dur)) } }
+                    tr { td { "Distance" } td { @if let Some(d) = p.distance_km { (format!("{d:.1}")) " km" } @else { "–" } } td { (format!("{:.1}", dist / 1000.0)) " km" } }
+                    tr { td { "Heart rate" }
+                        td { @match (p.zone, p.target.hr) { (Some(z), Some((lo, hi))) => { "Z" (z) " " (format!("{lo:.0}–{hi:.0}")) } (Some(z), None) => { "Z" (z) } _ => { "–" } } }
+                        td { (n(avg_hr, 0)) (mark(hr_hit, false)) } }
+                    tr { td { "Pace" } td { @if p.pace_text.is_empty() { "–" } @else { (p.pace_text) } } td { (ra::fmt_pace(ra::pace(dist, dur))) "/km" } }
+                }
+            }
+            @if !p.structure.is_empty() { p.muted style="margin:.5rem 0 0" { "Planned: " (p.structure) } }
+            @if sum.hr_total > 0 || sum.pace_total > 0 {
+                p style="margin:.5rem 0 0" {
+                    @if sum.hr_total > 0 { "Heart rate was in the planned zone on " b { (sum.hr_in) " of " (sum.hr_total) } " work laps. " }
+                    @if sum.pace_total > 0 { "Pace was on target on " b { (sum.pace_in) " of " (sum.pace_total) } " work laps." }
+                }
+            } @else if splits.is_empty() {
+                p.muted style="margin:.5rem 0 0" { "The lap-by-lap comparison appears once the laps are synced." }
+            }
         }
     }
 }

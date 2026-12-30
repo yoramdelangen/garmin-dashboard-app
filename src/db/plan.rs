@@ -93,6 +93,11 @@ impl Db {
     pub async fn plan_drafts(&self) -> Result<Vec<Value>> {
         self.run(|c| rows(c, "SELECT * FROM plan WHERE status = 'draft' ORDER BY id DESC", [])).await
     }
+    /// The planned session a Garmin activity was matched to (see `insights::match_planned`).
+    pub async fn planned_by_activity(&self, garmin_id: i64) -> Result<Option<Value>> {
+        let g = garmin_id.to_string();
+        self.run(move |c| Ok(rows(c, "SELECT s.*, p.title AS plan_title FROM planned_session s JOIN plan p ON p.id = s.plan_id WHERE s.garmin_id = ?1 ORDER BY s.id DESC LIMIT 1", params![g])?.into_iter().next())).await
+    }
     pub async fn planned_one(&self, id: i64) -> Result<Option<Value>> {
         self.run(move |c| Ok(rows(c, "SELECT s.*, p.title AS plan_title FROM planned_session s JOIN plan p ON p.id = s.plan_id WHERE s.id = ?1", params![id])?.into_iter().next())).await
     }

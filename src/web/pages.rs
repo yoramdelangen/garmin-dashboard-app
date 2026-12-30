@@ -227,6 +227,15 @@ pub async fn activity_detail(State(st): State<Shared>, Path(id): Path<i64>, Quer
     };
     let injuries: Vec<Value> = if tab == "feel" { st.db.events(true).await?.into_iter().filter(|e| e["kind"] == "injury").collect() } else { vec![] };
     let splits = if is_run && tab != "feel" { st.db.splits(id).await? } else { vec![] };
+    let plan = if is_run && tab != "feel" {
+        match st.db.planned_by_activity(id).await? {
+            Some(p) => Some(crate::lapcheck::view(&p, &crate::coach::trainplan::hr_zones(&st).await)),
+            None => None,
+        }
+    } else {
+        None
+    };
+    let lap_note = if is_run && splits.is_empty() { st.db.split_note(id).await? } else { None };
     Ok(layout(s(&a, "name"), "activity", html! {
         (header(s(&a, "name"), &format!("{} · {}", s(&a, "start").get(..10).unwrap_or(""), s(&a, "type")), Some("/activity")))
         nav.row aria-label="Sections of this activity" style="margin:6px 0" {
@@ -236,7 +245,7 @@ pub async fn activity_detail(State(st): State<Shared>, Path(id): Path<i64>, Quer
             }
         }
         @match tab {
-            "laps" => { (super::running::run_laps(&splits)) }
+            "laps" => { (super::running::run_laps(&splits, plan.as_ref(), lap_note.as_deref())) }
             "feel" => {
                 h2 { "How did it feel?" }
                 form.stack method="post" action=(format!("/activity/{id}/score")) {
@@ -257,7 +266,12 @@ pub async fn activity_detail(State(st): State<Shared>, Path(id): Path<i64>, Quer
                 }
             }
             _ => {
-                @if is_run { (super::running::run_stats(&a)) (super::running::run_zones(&a)) (super::running::run_intervals(&splits)) }
+                @if is_run {
+                    (super::running::run_stats(&a)) (super::running::run_zones(&a))
+                    @if let Some(p) = &plan { (super::running::run_plan_card(&a, &splits, p)) }
+                    (super::running::run_laps(&splits, plan.as_ref(), lap_note.as_deref()))
+                    (super::running::run_intervals(&splits))
+                }
                 @else { (super::running::generic_stats(&a)) }
                 div.card.tint style="margin-top:12px" { b.tl { "Reflection" } p style="margin:.3rem 0 0" { (summary) } }
                 @if sc.is_none() { p { a href=(format!("/activity/{id}?tab=feel")) { "Add how it felt" } } }

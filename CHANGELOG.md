@@ -7,6 +7,9 @@ Rules: add a line under `## Unreleased` for every change you would notice as a u
 ## Unreleased
 
 ### Added
+- Laps and splits now show on the Overview page of a run, under the key numbers, as well as on the Laps tab.
+- When a run followed a planned session, the Overview shows "Planned vs actual" (time, distance, zone and bpm, pace) and every work lap is marked against the planned zone and pace: ✓ on target, ↑ above, ↓ below. Warm-up, recovery and cool-down laps are shown but not judged.
+- When Garmin cannot give the laps of a run, the page now says why instead of "fetched on the next sync".
 - You can send photos to the coach: tap the picture button in the chat box (or paste a screenshot on a computer), add up to 3, and ask about them, for example a screenshot of your Garmin zones or a meal. Photos are shrunk on your device first, shown in the chat and kept with it (deleted with the chat). Works with the Claude API and ChatGPT API providers; the command-line providers can only read text, so the button is hidden for them.
 - Your average heart rate during sleep is now synced from Garmin: it shows on the Sleep page (tile and 4-week comparison) and the coach can read it. Nights already synced are filled in automatically.
 - Zones fill themselves from your Garmin data: the threshold heart rate comes from the newest run where Garmin reports it, the max heart rate from your highest run heart rate of the past year, and the zones follow from those. The Zones page says where each number came from; type a value only if you want to override it.

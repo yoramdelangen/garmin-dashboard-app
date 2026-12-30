@@ -7,6 +7,7 @@ mod db;
 mod feel;
 mod garmin;
 mod insights;
+mod lapcheck;
 mod plan;
 mod predict;
 mod push;
