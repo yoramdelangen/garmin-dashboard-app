@@ -14,6 +14,19 @@ Rules: add a line under `## Unreleased` for every change you would notice as a u
 - Your average heart rate during sleep is now synced from Garmin: it shows on the Sleep page (tile and 4-week comparison) and the coach can read it. Nights already synced are filled in automatically.
 - Zones fill themselves from your Garmin data: the threshold heart rate comes from the newest run where Garmin reports it, the max heart rate from your highest run heart rate of the past year, and the zones follow from those. The Zones page says where each number came from; type a value only if you want to override it.
 - Heart-rate zones can follow Garmin's default setup: enter your lactate threshold heart rate on the Zones page and tap "Garmin zones from threshold" to get Z1 64-75%, Z2 76-85%, Z3 86-97%, Z4 98-102% and Z5 above 103%. The coach and the plan use these bpm ranges, and the zones are now named like Garmin's (Warm-up, Easy, Aerobic, Threshold, Maximum).
+
+### Changed
+- On iPhone the page scrolls under the clock and notch, with no coloured strip; the page title bar stays solid so text never shows through it. If the blur behind the clock comes back, tell us.
+- The message box in chats and on the plan looks like the Claude app: one rounded box that grows while you type, with a round send button inside it, in the style of your theme. On a phone the tab bar steps aside while the keyboard is open and the chat stays scrolled to the newest message.
+- On phones the version number is only shown at the bottom of the More pages, no longer under every page.
+- Text is a bit smaller on phones, in chats and tables most of all. The message box and the Send button line up, nothing shows below the floating tab bar in a chat, and the "..." button of a chat no longer jumps up when its menu opens.
+
+### Fixed
+- Laps and splits were never synced: Garmin does not offer them as plain data to personal keys, only inside each activity's file. The sync now reads the laps from that file (warm-up, intervals, recoveries, cool-down, with distance, time, heart rate, cadence and climb). Runs without laps are asked for again after a day, not on every sync. You need to rebuild and sync once; up to 25 runs are filled in per sync, newest first.
+
+## 0.1.0 - 2026-12-29
+
+### Added
 - Training plans now work in heart-rate zones and tempos: every run has a zone (Z1-Z5 with your bpm range), a target pace and, for quality sessions, a structure such as warm-up, 4x4 min Z4, cool-down. The coach is told your zones and must follow them.
 - Tap a session in the plan calendar (or in Coming up) to see its details: duration, distance, zone and bpm, tempo, structure, and your zone table.
 - Ask the coach straight from the Training page and from every session: type in the box (it grows with your text), send, and you land in a chat that already knows your plan, with your question in it and the answer coming in. Empty chats about the plan show quick starter questions.
@@ -32,19 +45,13 @@ Rules: add a line under `## Unreleased` for every change you would notice as a u
 - The coach suggests adjusting your plan after three short nights, three low-readiness days, a new injury or missed sessions. It only suggests: you say yes, review the before and after, and approve again.
 
 ### Changed
-- On iPhone the page scrolls under the clock and notch, with no coloured strip; the page title bar stays solid so text never shows through it. If the blur behind the clock comes back, tell us.
-- The message box in chats and on the plan looks like the Claude app: one rounded box that grows while you type, with a round send button inside it, in the style of your theme. On a phone the tab bar steps aside while the keyboard is open and the chat stays scrolled to the newest message.
-- On phones the version number is only shown at the bottom of the More pages, no longer under every page.
-- Text is a bit smaller on phones, in chats and tables most of all. The message box and the Send button line up, nothing shows below the floating tab bar in a chat, and the "..." button of a chat no longer jumps up when its menu opens.
+- On iPhone the page now scrolls edge to edge under the clock and notch, with no coloured strip. If the blur behind the clock comes back, tell us.
 - The Plan tab and "AI training plans" are now one Training tab. It shows your plan as a table (your training days across, four weeks down, with week numbers). The weekly schedule is still there as "Weekly routine". The old addresses /plans and /schedule open the same page.
 - On a desktop or tablet the text and spacing are smaller so more fits on screen.
 - Sleep shows as hours and minutes (6 h 36) instead of decimals.
 - When you need to sign in, the sign-in form appears on the page you asked for instead of redirecting. The username is always asked and is filled in when this device has signed in before.
 - Buttons stacked in a card now have spacing between them.
 - After updating you have to sign in once with your password, because the old browser login no longer applies.
-
-### Fixed
-- Laps and splits were never synced: Garmin does not offer them as plain data to personal keys, only inside each activity's file. The sync now reads the laps from that file (warm-up, intervals, recoveries, cool-down, with distance, time, heart rate, cadence and climb). Runs without laps are asked for again after a day, not on every sync. You need to rebuild and sync once; up to 25 runs are filled in per sync, newest first.
 
 ## 0.0.4 - 2026-12-28
 
